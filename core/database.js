@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { AsyncLocalStorage } from "node:async_hooks";
 import Config from "./config.js";
-import { importOptional, importOptionalDefault } from "./util/optional.js";
+import { importOptional, importOptionalDefault, onModuleRegistered } from "./util/optional.js";
 
 /**
  * Normalizes any supported DB_TYPE alias ("pg", "mariadb", "better-sqlite"…)
@@ -62,6 +62,12 @@ const txContext = new AsyncLocalStorage();
  */
 const driverCache = (globalThis.__seip_next_db_drivers ??= new Map());
 
+onModuleRegistered((name) => {
+  if (name === "pg") driverCache.delete("postgres");
+  else if (name === "mysql2/promise") driverCache.delete("mysql");
+  else if (name === "better-sqlite3") driverCache.delete("sqlite");
+});
+
 async function loadSqliteDriver() {
   try {
     const { DatabaseSync } = await import("node:sqlite");
@@ -98,7 +104,13 @@ async function loadDriverModule(type) {
  * @returns {Promise<any|null>}
  */
 function loadDriver(type) {
-  if (!driverCache.has(type)) driverCache.set(type, loadDriverModule(type));
+  if (!driverCache.has(type)) {
+    const promise = loadDriverModule(type).then((mod) => {
+      if (!mod) driverCache.delete(type);
+      return mod;
+    });
+    driverCache.set(type, promise);
+  }
   return driverCache.get(type);
 }
 
@@ -362,29 +374,36 @@ class Database {
     let journalMode = "WAL";
     let synchronous = "NORMAL";
 
-    if (process.env.DATABASE_URL && !process.env.DATABASE_URL.startsWith("#")) {
+    const rawEnvUrl =
+      config.DATABASE_URL ??
+      config.connectionString ??
+      (process.env.DATABASE_URL && !process.env.DATABASE_URL.startsWith("#") ? process.env.DATABASE_URL : null);
+
+    const urlMatchesType = (urlStr) => {
+      if (!urlStr) return false;
+      if (this.type === "sqlite") return urlStr.startsWith("sqlite://") || urlStr.startsWith("sqlite:");
+      if (this.type === "postgres") return urlStr.startsWith("postgres://") || urlStr.startsWith("postgresql://");
+      if (this.type === "mysql") return urlStr.startsWith("mysql://");
+      return false;
+    };
+
+    if (this.type === "sqlite" && urlMatchesType(rawEnvUrl)) {
       try {
-        if (
-          process.env.DATABASE_URL.startsWith("sqlite://") ||
-          process.env.DATABASE_URL.startsWith("sqlite:")
-        ) {
-          const rawUrl = process.env.DATABASE_URL;
-          const cleanUrl = rawUrl.replace(/^sqlite:\/\/|^sqlite:/, "");
-          const [filePath, queryStr] = cleanUrl.split("?");
-          if (filePath) {
-            defaultSqliteFile = filePath;
+        const cleanUrl = rawEnvUrl.replace(/^sqlite:\/\/|^sqlite:/, "");
+        const [filePath, queryStr] = cleanUrl.split("?");
+        if (filePath) {
+          defaultSqliteFile = filePath;
+        }
+        if (queryStr) {
+          const params = new URLSearchParams(queryStr);
+          if (params.has("busy_timeout")) {
+            busyTimeout = parseInt(params.get("busy_timeout"), 10) || busyTimeout;
           }
-          if (queryStr) {
-            const params = new URLSearchParams(queryStr);
-            if (params.has("busy_timeout")) {
-              busyTimeout = parseInt(params.get("busy_timeout"), 10) || busyTimeout;
-            }
-            if (params.has("journal_mode")) {
-              journalMode = params.get("journal_mode").toUpperCase();
-            }
-            if (params.has("synchronous")) {
-              synchronous = params.get("synchronous").toUpperCase();
-            }
+          if (params.has("journal_mode")) {
+            journalMode = params.get("journal_mode").toUpperCase();
+          }
+          if (params.has("synchronous")) {
+            synchronous = params.get("synchronous").toUpperCase();
           }
         }
       } catch (err) {
@@ -402,41 +421,49 @@ class Database {
       synchronous: pragmaWord(String(config.synchronous || synchronous).toUpperCase(), "NORMAL"),
     };
 
+    const parsedUrl = {};
+    if ((this.type === "mysql" || this.type === "postgres") && urlMatchesType(rawEnvUrl)) {
+      try {
+        const url = new URL(rawEnvUrl);
+        parsedUrl.host = url.hostname;
+        parsedUrl.port = parseInt(url.port, 10) || (this.type === "postgres" ? 5432 : 3306);
+        // URL keeps credentials percent-encoded ("p%40ss"); drivers need the raw value.
+        parsedUrl.user = safeDecode(url.username);
+        parsedUrl.password = safeDecode(url.password);
+        parsedUrl.database = safeDecode(url.pathname.substring(1));
+        parsedUrl.connectionString = rawEnvUrl;
+      } catch (err) {
+        console.error("[DATABASE ERROR] Failed to parse DATABASE_URL:", err.message);
+      }
+    }
+
+    const hasExplicitConnectionFields =
+      config.host !== undefined ||
+      config.user !== undefined ||
+      config.password !== undefined ||
+      config.database !== undefined ||
+      config.port !== undefined;
+
     this.config = {
       ...config,
-      // Explicit constructor config wins over environment variables.
-      host: config.host ?? process.env.DB_HOST ?? "localhost",
-      user: config.user ?? process.env.DB_USER ?? (this.type === "postgres" ? "postgres" : "root"),
-      password: config.password ?? process.env.DB_PASSWORD ?? "root",
-      database: config.database ?? process.env.DB_NAME ?? "app",
-      port: config.port ?? (parseInt(process.env.DB_PORT, 10) || (this.type === "postgres" ? 5432 : 3306)),
+      // Explicit constructor config wins over DATABASE_URL and DB_* env variables.
+      host: config.host ?? parsedUrl.host ?? process.env.DB_HOST ?? "localhost",
+      user: config.user ?? parsedUrl.user ?? process.env.DB_USER ?? (this.type === "postgres" ? "postgres" : "root"),
+      password: config.password ?? parsedUrl.password ?? process.env.DB_PASSWORD ?? "root",
+      database: config.database ?? parsedUrl.database ?? process.env.DB_NAME ?? "app",
+      port:
+        config.port ??
+        parsedUrl.port ??
+        (parseInt(process.env.DB_PORT, 10) || (this.type === "postgres" ? 5432 : 3306)),
+      ...(parsedUrl.connectionString && !hasExplicitConnectionFields
+        ? { connectionString: parsedUrl.connectionString }
+        : {}),
       charset: config.charset ?? "utf8mb4",
       waitForConnections: true,
       connectionLimit: connectionLimit,
       queueLimit: queueLimit,
       max: connectionLimit,
     };
-
-    if (process.env.DATABASE_URL && !process.env.DATABASE_URL.startsWith("#")) {
-      try {
-        if (
-          process.env.DATABASE_URL.startsWith("mysql://") ||
-          process.env.DATABASE_URL.startsWith("postgres://") ||
-          process.env.DATABASE_URL.startsWith("postgresql://")
-        ) {
-          const url = new URL(process.env.DATABASE_URL);
-          this.config.host = url.hostname;
-          this.config.port = parseInt(url.port, 10) || (this.type === "postgres" ? 5432 : 3306);
-          // URL keeps credentials percent-encoded ("p%40ss"); drivers need the raw value.
-          this.config.user = safeDecode(url.username);
-          this.config.password = safeDecode(url.password);
-          this.config.database = safeDecode(url.pathname.substring(1));
-          this.config.connectionString = process.env.DATABASE_URL;
-        }
-      } catch (err) {
-        console.error("[DATABASE ERROR] Failed to parse DATABASE_URL:", err.message);
-      }
-    }
 
     _activeDatabases.add(this);
   }
@@ -642,6 +669,9 @@ class Database {
     if (kind.isInsert && results && results.insertId !== undefined && results.insertId !== null) {
       return results.insertId;
     }
+    if (results && typeof results.affectedRows === "number") {
+      return results.affectedRows;
+    }
     return results;
   }
 
@@ -658,9 +688,12 @@ class Database {
   }
 
   async _query(sql, params, options, store) {
-    if (!(await this._ensureReady())) return false;
-
     const queryOptions = typeof options === "string" ? { [options]: true } : options || {};
+    if (!(await this._ensureReady())) {
+      if (queryOptions.silentFailure) return false;
+      throw new Error(`[DATABASE ERROR] Database connection is not available for type '${this.type}'.`);
+    }
+
     const cleanSql = String(sql).trim();
     const kind = classifySql(cleanSql);
     const bound = normalizeParams(params, this.type);
@@ -699,13 +732,14 @@ class Database {
     const offset = (page - 1) * limit;
 
     const cleanSql = sql.trim().replace(/;$/, "");
-    const countSql = `SELECT COUNT(*) as total FROM (${cleanSql}) as _count_subquery`;
+    // Newlines around cleanSql prevent a trailing `-- comment` from commenting out the closing `)`.
+    const countSql = `SELECT COUNT(*) as total FROM (\n${cleanSql}\n) as _count_subquery`;
 
     const countResult = await this.query(countSql, params, { return_row: true });
     const total = Number(countResult?.total || countResult?.count || 0);
     const totalPages = Math.ceil(total / limit);
 
-    const paginatedSql = `${cleanSql} LIMIT ${limit} OFFSET ${offset}`;
+    const paginatedSql = `${cleanSql}\nLIMIT ${limit} OFFSET ${offset}`;
     const { page: _p, limit: _l, maxLimit: _m, ...queryOptions } = options;
     const rows = await this.query(paginatedSql, params, queryOptions);
 

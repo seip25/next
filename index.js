@@ -1,7 +1,7 @@
 import { Database, database, db, DB_TYPE } from "./core/database.js";
 import { Config } from "./core/config.js";
-import { Model } from "./core/model.js";
-import { Auth } from "./core/auth.js";
+import { Model, ModelQuery } from "./core/model.js";
+import { Auth, AuthError, isNextInternalError } from "./core/auth.js";
 import { Hash } from "./core/hash.js";
 import { RateLimit } from "./core/ratelimit.js";
 import { IA } from "./core/ia.js";
@@ -12,6 +12,9 @@ import { WebSocketManager } from "./core/ws.js";
 import { colors } from "./core/util/colors.js";
 import { registerModule } from "./core/util/optional.js";
 import { TableQuery } from "./core/table.js";
+import { safeAction, apiHandler, HttpError } from "./core/action.js";
+import { Cron } from "./core/cron.js";
+import { Mailer } from "./core/mailer.js";
 
 export {
   Database,
@@ -20,7 +23,10 @@ export {
   DB_TYPE,
   Config,
   Model,
+  ModelQuery,
   Auth,
+  AuthError,
+  isNextInternalError,
   Hash,
   RateLimit,
   IA,
@@ -32,6 +38,11 @@ export {
   colors,
   registerModule,
   TableQuery,
+  safeAction,
+  apiHandler,
+  HttpError,
+  Cron,
+  Mailer,
 };
 
 export default {
@@ -41,7 +52,10 @@ export default {
   DB_TYPE,
   Config,
   Model,
+  ModelQuery,
   Auth,
+  AuthError,
+  isNextInternalError,
   Hash,
   RateLimit,
   IA,
@@ -53,4 +67,9 @@ export default {
   colors,
   registerModule,
   TableQuery,
+  safeAction,
+  apiHandler,
+  HttpError,
+  Cron,
+  Mailer,
 };

@@ -55,7 +55,9 @@ export function makeEcosystem() {
   const standalonePath = [".next/standalone/server.js", "server.js"].find((f) => fs.existsSync(path.join(cwd, f)));
   const hasStandalone = Boolean(standalonePath);
   const mainScript = standalonePath || "node_modules/next/dist/bin/next";
-  const mainArgs = hasStandalone ? "" : `start -p ${port} -H ${host}`;
+  const mainArgsExpr = hasStandalone
+    ? ""
+    : `\`start -p \${dotenv.PORT || ${JSON.stringify(port)}} -H \${dotenv.HOST || ${JSON.stringify(host)}}\``;
 
   const wsCandidates = ["server/ws.js", "ws.js", "server/websocket.js"];
   const wsFile = wsCandidates.find((f) => fs.existsSync(path.join(cwd, f)));
@@ -71,7 +73,7 @@ export function makeEcosystem() {
   const mainApp = `{
       name: ${JSON.stringify(appName)},
       cwd: ROOT,
-      script: ${JSON.stringify(mainScript)},${mainArgs ? `\n      args: ${JSON.stringify(mainArgs)},` : ""}
+      script: ${JSON.stringify(mainScript)},${mainArgsExpr ? `\n      args: ${mainArgsExpr},` : ""}
       instances: 1,
       exec_mode: "fork",
       autorestart: true,

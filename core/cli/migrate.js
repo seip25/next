@@ -425,8 +425,24 @@ export async function makeMigration(name, modelName = null, autoRun = false) {
       downBlocks.unshift(`DROP TABLE IF EXISTS ${ModelClass.table};`);
     }
 
-    for (const { table, col, sql } of missingColumns) {
+    for (const { table, col, def, sql } of missingColumns) {
       console.log(colors.green(`  + ADD COLUMN:   ${table}.${col}`));
+      if (db.type === "sqlite") {
+        if (def?.required && !def?.nullable && def?.default === undefined) {
+          console.log(
+            colors.yellow(
+              `    [WARN] SQLite rejects ALTER TABLE ADD COLUMN NOT NULL without DEFAULT on non-empty tables (${table}.${col}).`
+            )
+          );
+        }
+        if (def?.unique) {
+          console.log(
+            colors.yellow(
+              `    [WARN] SQLite does not support ADD COLUMN ... UNIQUE directly (${table}.${col}); consider adding CREATE UNIQUE INDEX.`
+            )
+          );
+        }
+      }
       upBlocks.push(`ALTER TABLE ${table} ADD COLUMN ${sql};`);
       downBlocks.unshift(`ALTER TABLE ${table} DROP COLUMN ${col};`);
     }
@@ -466,7 +482,10 @@ export async function runMigrations(exitOnFinish = true) {
   if (!initialized) {
     const message = `[MIGRATE ERROR] Could not connect to the database (type: ${db.type}).`;
     console.error(colors.red(message));
-    if (exitOnFinish) process.exit(1);
+    if (exitOnFinish) {
+      await Database.closeAll();
+      process.exit(1);
+    }
     throw new Error(message);
   }
   await ensureMigrationsTable(db);
@@ -478,7 +497,10 @@ export async function runMigrations(exitOnFinish = true) {
 
   if (files.length === 0) {
     console.log(colors.yellow("[INFO] No migration files found in 'database/migrations'."));
-    if (exitOnFinish) process.exit(0);
+    if (exitOnFinish) {
+      await Database.closeAll();
+      process.exit(0);
+    }
     return;
   }
 
@@ -492,7 +514,10 @@ export async function runMigrations(exitOnFinish = true) {
 
   if (pending.length === 0) {
     console.log(colors.green("[INFO] Database is up to date. No pending migrations."));
-    if (exitOnFinish) process.exit(0);
+    if (exitOnFinish) {
+      await Database.closeAll();
+      process.exit(0);
+    }
     return;
   }
 
@@ -534,13 +559,19 @@ export async function runMigrations(exitOnFinish = true) {
       console.log(colors.green(`  [MIGRATED] ${file}`));
     } catch (err) {
       console.error(colors.red(`  [FAILED]   ${file}: ${err.message}`));
-      if (exitOnFinish) process.exit(1);
+      if (exitOnFinish) {
+        await Database.closeAll();
+        process.exit(1);
+      }
       throw err;
     }
   }
 
   console.log(colors.bold.green("\n[OK] All pending migrations executed successfully."));
-  if (exitOnFinish) process.exit(0);
+  if (exitOnFinish) {
+    await Database.closeAll();
+    process.exit(0);
+  }
 }
 
 export async function rollbackMigrations() {
@@ -548,8 +579,11 @@ export async function rollbackMigrations() {
   const db = database;
   const initialized = await db.init();
   if (!initialized) {
-    console.error(colors.red(`[MIGRATE ERROR] Could not connect to the database (type: ${db.type}).`));
-    process.exit(1);
+    const message = `[MIGRATE ERROR] Could not connect to the database (type: ${db.type}).`;
+    console.error(colors.red(message));
+    await Database.closeAll();
+    process.exitCode = 1;
+    throw new Error(message);
   }
   await ensureMigrationsTable(db);
 
@@ -603,7 +637,9 @@ export async function rollbackMigrations() {
       console.log(colors.green(`  [ROLLED BACK] ${file}`));
     } catch (err) {
       console.error(colors.red(`  [FAILED]      ${file}: ${err.message}`));
-      process.exit(1);
+      await Database.closeAll();
+      process.exitCode = 1;
+      throw err;
     }
   }
 

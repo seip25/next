@@ -41,7 +41,7 @@ function describedBy(id, error, hint) {
  */
 export function Input({ id, label, hint, error, leftIcon, rightIcon, className, inputClassName, size = "md", required, ref, ...props }) {
   const autoId = useId();
-  const inputId = id || props.name || autoId;
+  const inputId = id || autoId;
   const height = size === "sm" ? "h-8" : size === "lg" ? "h-12 text-base" : "h-10";
   return (
     <Field id={inputId} label={label} hint={hint} error={error} required={required} className={className}>
@@ -65,7 +65,7 @@ export function Input({ id, label, hint, error, leftIcon, rightIcon, className, 
 /** Multi-line text. Server-safe. */
 export function Textarea({ id, label, hint, error, className, inputClassName, rows = 4, required, ref, ...props }) {
   const autoId = useId();
-  const inputId = id || props.name || autoId;
+  const inputId = id || autoId;
   return (
     <Field id={inputId} label={label} hint={hint} error={error} required={required} className={className}>
       <textarea

@@ -1,6 +1,6 @@
 "use client";
-import { useEffect, useRef } from "react";
-import { cn } from "./utils";
+import { useEffect, useId, useRef } from "react";
+import { cn, lockBodyScroll } from "./utils";
 
 const placements = {
   right: "ml-auto mr-0 h-dvh max-h-dvh w-full max-w-md rounded-l-ui border-l open:animate-ui-slide-left",
@@ -16,6 +16,7 @@ const placements = {
  */
 export function Drawer({ open, onClose, side = "right", title, footer, className, children }) {
   const ref = useRef(null);
+  const titleId = useId();
 
   useEffect(() => {
     const dialog = ref.current;
@@ -26,11 +27,7 @@ export function Drawer({ open, onClose, side = "right", title, footer, className
 
   useEffect(() => {
     if (!open) return;
-    const { overflow } = document.body.style;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = overflow;
-    };
+    return lockBodyScroll();
   }, [open]);
 
   return (
@@ -43,13 +40,14 @@ export function Drawer({ open, onClose, side = "right", title, footer, className
       onClick={(e) => {
         if (e.target === ref.current) onClose?.();
       }}
+      aria-labelledby={title ? titleId : undefined}
       className={cn("max-w-none border-border bg-surface p-0 text-fg shadow-2xl", placements[side] || placements.right, className)}
     >
       {open && (
         <div className="flex h-full flex-col">
           {side === "bottom" && <div className="mx-auto mt-2 h-1.5 w-10 rounded-full bg-border" aria-hidden="true" />}
           <div className="flex items-center justify-between gap-4 border-b border-border px-5 py-4">
-            <h2 className="text-base font-semibold">{title}</h2>
+            <h2 id={titleId} className="text-base font-semibold">{title}</h2>
             <button type="button" onClick={onClose} aria-label="Cerrar" className="-m-1 rounded-md p-1 text-muted hover:bg-surface-2 hover:text-fg">
               <svg className="size-5" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M6.28 5.22a.75.75 0 0 0-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 1 0 1.06 1.06L10 11.06l3.72 3.72a.75.75 0 1 0 1.06-1.06L11.06 10l3.72-3.72a.75.75 0 0 0-1.06-1.06L10 8.94 6.28 5.22Z" /></svg>
             </button>

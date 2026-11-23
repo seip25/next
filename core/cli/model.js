@@ -66,8 +66,6 @@ export default class ${cleanName} extends Model {
   static schema = {
     id: { type: "int", primary: true, auto: true },
     name: { type: "string", length: 150, required: true },
-    created_at: { type: "date" },
-    updated_at: { type: "date" },
   };
 }
 `;

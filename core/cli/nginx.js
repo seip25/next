@@ -143,6 +143,7 @@ ${proxyHeaders}
 
     # Files in public/ are NOT hashed: cache them, but never as "immutable"
     location ~* \\.(?:css|js|jpg|jpeg|gif|png|webp|avif|ico|cur|svg|svgz|mp4|ogg|ogv|webm|woff|woff2|ttf|eot)$ {
+        add_header X-Content-Type-Options "nosniff" always;
         expires 7d;
         access_log off;
         try_files $uri @proxy;

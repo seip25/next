@@ -62,7 +62,16 @@ class RateLimit {
   static getClientIp(request, options = {}) {
     const trustedProxies = Math.max(1, parseInt(options.trustedProxies ?? process.env.TRUSTED_PROXIES ?? 1, 10) || 1);
     const headers = request?.headers;
-    const get = (name) => (typeof headers?.get === "function" ? headers.get(name) : headers?.[name]) || null;
+    const get = (name) => {
+      if (!headers) return null;
+      if (typeof headers.get === "function") return headers.get(name) || null;
+      if (name in headers) return headers[name] || null;
+      const lower = name.toLowerCase();
+      for (const [k, v] of Object.entries(headers)) {
+        if (k.toLowerCase() === lower) return v || null;
+      }
+      return null;
+    };
 
     const realIp = String(get("x-real-ip") || "").trim();
     if (isIp(realIp)) return realIp;
@@ -152,26 +161,54 @@ class RateLimit {
     const { key, limitPerMinute = 6, limitPerDay = 30, maxKeys = DEFAULT_MAX_KEYS } = params;
     const now = Date.now();
 
+    // Peek day bucket first so requests rejected by the daily quota do not pollute the per-minute bucket.
+    const existingDay = memoryBuckets.get(`ai:day:${key}`);
+    if (existingDay && existingDay.resetTime > now && existingDay.count >= limitPerDay) {
+      const retryAfter = Math.max(1, Math.ceil((existingDay.resetTime - now) / 1000));
+      const message =
+        "Has alcanzado el límite diario de consultas. Por favor contáctanos para atención personalizada.";
+      return {
+        exceeded: true,
+        type: "day",
+        message,
+        retryAfter,
+        response: new Response(JSON.stringify({ error: message, retryAfter }), {
+          status: 429,
+          headers: { "Content-Type": "application/json", "Retry-After": String(retryAfter) },
+        }),
+      };
+    }
+
     const minBucket = getBucket(`ai:min:${key}`, 60000, now, maxKeys);
     if (minBucket.count > limitPerMinute) {
-      const retryAfter = Math.ceil((minBucket.resetTime - now) / 1000);
+      const retryAfter = Math.max(1, Math.ceil((minBucket.resetTime - now) / 1000));
+      const message = "Estás realizando consultas muy rápido. Por favor, espera un momento para continuar.";
       return {
         exceeded: true,
         type: "minute",
-        message: "Estás realizando consultas muy rápido. Por favor, espera un momento para continuar.",
+        message,
         retryAfter,
+        response: new Response(JSON.stringify({ error: message, retryAfter }), {
+          status: 429,
+          headers: { "Content-Type": "application/json", "Retry-After": String(retryAfter) },
+        }),
       };
     }
 
     const dayBucket = getBucket(`ai:day:${key}`, 86400000, now, maxKeys);
     if (dayBucket.count > limitPerDay) {
-      const retryAfter = Math.ceil((dayBucket.resetTime - now) / 1000);
+      const retryAfter = Math.max(1, Math.ceil((dayBucket.resetTime - now) / 1000));
+      const message =
+        "Has alcanzado el límite diario de consultas. Por favor contáctanos para atención personalizada.";
       return {
         exceeded: true,
         type: "day",
-        message:
-          "Has alcanzado el límite diario de consultas. Por favor contáctanos para atención personalizada.",
+        message,
         retryAfter,
+        response: new Response(JSON.stringify({ error: message, retryAfter }), {
+          status: 429,
+          headers: { "Content-Type": "application/json", "Retry-After": String(retryAfter) },
+        }),
       };
     }
 

@@ -1,16 +1,21 @@
 import http from "node:http";
 import { randomUUID } from "node:crypto";
 import Auth from "./auth.js";
-import { importOptional } from "./util/optional.js";
+import { importOptional, onModuleRegistered } from "./util/optional.js";
 
 let WebSocketServer = null;
 let WebSocket = null;
 
-const wsModule = await importOptional("ws");
-if (wsModule) {
-  WebSocketServer = wsModule.WebSocketServer || wsModule.default?.WebSocketServer;
-  WebSocket = wsModule.WebSocket || wsModule.default?.WebSocket;
+function applyWsModule(wsModule) {
+  if (!wsModule) return;
+  WebSocketServer = wsModule.WebSocketServer || wsModule.default?.WebSocketServer || null;
+  WebSocket = wsModule.WebSocket || wsModule.default?.WebSocket || null;
 }
+
+onModuleRegistered("ws", applyWsModule);
+importOptional("ws").then((mod) => {
+  if (mod && !WebSocketServer) applyWsModule(mod);
+});
 
 /**
  * Standalone or embedded WebSocket Server Manager for VPS PM2 deployments and Electron.
@@ -51,6 +56,7 @@ class WebSocketManager {
     this.rooms = new Map();
     this.clients = new Set();
     this.connectionHandler = null;
+    this._upgradeListener = null;
 
     // Both modes use noServer + our own upgrade handler, so authentication and the
     // Origin check apply equally to standalone (ws:start / PM2 worker) and embedded servers.
@@ -113,7 +119,7 @@ class WebSocketManager {
   }
 
   _setupUpgrade() {
-    this.server.on("upgrade", (request, socket, head) => {
+    this._upgradeListener = (request, socket, head) => {
       try {
         const urlObj = new URL(request.url, `http://${request.headers.host || "localhost"}`);
         // Other paths (e.g. Next.js HMR) belong to other upgrade listeners.
@@ -144,7 +150,8 @@ class WebSocketManager {
       } catch {
         socket.destroy();
       }
-    });
+    };
+    this.server.on("upgrade", this._upgradeListener);
   }
 
   _setupConnections() {
@@ -236,6 +243,9 @@ class WebSocketManager {
       this.clients.forEach((ws) => {
         if (ws.isAlive === false) {
           this.clients.delete(ws);
+          if (ws.rooms) {
+            [...ws.rooms].forEach((room) => this.leave(room, ws));
+          }
           return ws.terminate();
         }
         ws.isAlive = false;
@@ -247,8 +257,12 @@ class WebSocketManager {
 
   close() {
     clearInterval(this.heartbeatInterval);
+    if (this.server && this._upgradeListener && typeof this.server.off === "function") {
+      this.server.off("upgrade", this._upgradeListener);
+    }
     if (this.wss) this.wss.close();
-    if (this.server && typeof this.server.close === "function") {
+    // Only close the HTTP server when WebSocketManager created it (never shut down an embedded host server).
+    if (this._ownsServer && this.server && typeof this.server.close === "function") {
       this.server.close();
     }
   }

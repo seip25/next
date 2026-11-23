@@ -74,13 +74,15 @@ function compare(a, b) {
 
 function toCsv(rows, columns) {
   const esc = (v) => {
-    const s = v == null ? "" : v instanceof Date ? v.toISOString() : typeof v === "object" ? JSON.stringify(v) : String(v);
-    return /[",\n;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    let s = v == null ? "" : v instanceof Date ? v.toISOString() : typeof v === "object" ? JSON.stringify(v) : String(v);
+    // Neutralize spreadsheet formula injection (=, +, -, @, tab, CR).
+    if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+    return /[",\n\r;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   const cols = columns.filter((c) => c.export !== false && c.key);
   const head = cols.map((c) => esc(typeof c.header === "string" ? c.header : c.key)).join(",");
   const body = rows.map((r) => cols.map((c) => esc(c.exportValue ? c.exportValue(r) : getValue(r, c))).join(","));
-  return "﻿" + [head, ...body].join("\n");
+  return "\uFEFF" + [head, ...body].join("\n");
 }
 
 function downloadCsv(filename, content) {
@@ -163,10 +165,32 @@ export function DataTable({
     ...initialQuery,
   }));
   const [searchInput, setSearchInput] = useState(query.search || "");
-  const [selected, setSelected] = useState(() => new Set());
+  const [selected, setSelected] = useState(() => new Map());
   const first = useRef(true);
+  const syncedFromProp = useRef(false);
 
   const keyOf = (row, i) => (typeof rowKey === "function" ? rowKey(row) : row?.[rowKey] ?? i);
+
+  // Sync query & search input when initialQuery changes externally (e.g. browser Back/Forward in url mode).
+  const serializedInitial = initialQuery ? JSON.stringify(initialQuery) : "";
+  useEffect(() => {
+    if (!initialQuery || mode === "client") return;
+    const merged = {
+      page: 1,
+      limit: pageSize,
+      search: "",
+      sort: null,
+      dir: "asc",
+      filters: {},
+      ...initialQuery,
+    };
+    setQuery((prev) => {
+      if (JSON.stringify(prev) === JSON.stringify(merged)) return prev;
+      syncedFromProp.current = true;
+      return merged;
+    });
+    setSearchInput(merged.search || "");
+  }, [serializedInitial, mode, pageSize]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Debounced search.
   useEffect(() => {
@@ -175,10 +199,14 @@ export function DataTable({
     return () => clearTimeout(t);
   }, [searchInput]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Propagate query changes in url/server modes (skip the initial render: the server already sent page 1).
+  // Propagate query changes in url/server modes (skip initial render and external URL syncs).
   useEffect(() => {
     if (first.current) {
       first.current = false;
+      return;
+    }
+    if (syncedFromProp.current) {
+      syncedFromProp.current = false;
       return;
     }
     if (mode === "url") {
@@ -231,26 +259,26 @@ export function DataTable({
     );
   };
 
-  // Selection (keys are kept across pages; rows are resolved from the data we know).
-  const selectedRows = useMemo(() => data.filter((r, i) => selected.has(keyOf(r, i))), [data, selected]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Selection keeps row objects in a Map so cross-page bulkActions receives all selected rows.
+  const selectedRows = useMemo(() => [...selected.values()], [selected]);
   useEffect(() => {
     onSelectionChange?.(selectedRows);
   }, [selectedRows]); // eslint-disable-line react-hooks/exhaustive-deps
-  const pageKeys = rows.map((r, i) => keyOf(r, i));
-  const allOnPage = pageKeys.length > 0 && pageKeys.every((k) => selected.has(k));
+  const pageEntries = rows.map((r, i) => [keyOf(r, i), r]);
+  const allOnPage = pageEntries.length > 0 && pageEntries.every(([k]) => selected.has(k));
   const toggleAll = () =>
     setSelected((s) => {
-      const next = new Set(s);
-      pageKeys.forEach((k) => (allOnPage ? next.delete(k) : next.add(k)));
+      const next = new Map(s);
+      pageEntries.forEach(([k, row]) => (allOnPage ? next.delete(k) : next.set(k, row)));
       return next;
     });
-  const toggleOne = (k) =>
+  const toggleOne = (k, row) =>
     setSelected((s) => {
-      const next = new Set(s);
-      next.has(k) ? next.delete(k) : next.add(k);
+      const next = new Map(s);
+      next.has(k) ? next.delete(k) : next.set(k, row);
       return next;
     });
-  const clearSelection = () => setSelected(new Set());
+  const clearSelection = () => setSelected(new Map());
 
   const filterCols = columns.filter((c) => c.filter);
   const hasActiveFilters = Boolean(query.search) || Object.values(query.filters || {}).some((v) => v !== "" && v != null);
@@ -315,6 +343,7 @@ export function DataTable({
             danger: a.danger,
             disabled: a.disabled?.(row),
             href: a.href ? a.href(row) : undefined,
+            target: a.target,
             onClick: a.href ? undefined : () => runAction(a, row, k),
           }))}
         />
@@ -513,7 +542,7 @@ export function DataTable({
                       >
                         {selectable && (
                           <td className={pad} onClick={(e) => e.stopPropagation()}>
-                            <input type="checkbox" aria-label="Seleccionar fila" checked={selected.has(k)} onChange={() => toggleOne(k)} className="size-4 accent-primary" />
+                            <input type="checkbox" aria-label="Seleccionar fila" checked={selected.has(k)} onChange={() => toggleOne(k, row)} className="size-4 accent-primary" />
                           </td>
                         )}
                         {allColumns.map((col) => (
@@ -552,7 +581,7 @@ export function DataTable({
                           aria-label="Seleccionar fila"
                           checked={selected.has(k)}
                           onClick={(e) => e.stopPropagation()}
-                          onChange={() => toggleOne(k)}
+                          onChange={() => toggleOne(k, row)}
                           className="mt-0.5 size-4 accent-primary"
                         />
                       )}

@@ -34,3 +34,29 @@ export function errorFor(errors, field) {
 /** Shared focus ring used by interactive components. */
 export const focusRing =
   "outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface";
+
+/**
+ * Ref-counted body scroll lock for overlays (Modal, Drawer, CommandPalette).
+ * Nested overlays increment/decrement a counter so closing the inner overlay
+ * does not re-enable page scroll while an outer overlay is still open.
+ * @returns {() => void} Unlock callback.
+ */
+export function lockBodyScroll() {
+  if (typeof document === "undefined") return () => {};
+  const state = (window.__seip_ui_scroll_lock ??= { count: 0, prevOverflow: "" });
+  if (state.count === 0) {
+    state.prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+  }
+  state.count += 1;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    state.count = Math.max(0, state.count - 1);
+    if (state.count === 0) {
+      document.body.style.overflow = state.prevOverflow;
+    }
+  };
+}
+

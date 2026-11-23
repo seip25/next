@@ -24,6 +24,18 @@ const revocationState = (globalThis.__seip_next_revoked_sessions ??= {
 const revokedSessions = revocationState.map;
 
 /**
+ * Structured error thrown by Auth.requireAuth() and Auth.requireRole().
+ */
+class AuthError extends Error {
+  constructor(message, status = 401, code = status === 403 ? "FORBIDDEN" : "UNAUTHORIZED") {
+    super(message);
+    this.name = "AuthError";
+    this.status = status;
+    this.code = code;
+  }
+}
+
+/**
  * File used to persist revocations across restarts (pm2 restart / deploy).
  * - AUTH_REVOCATION_FILE=<path> → that file
  * - AUTH_REVOCATION_FILE=false  → memory only
@@ -251,6 +263,27 @@ function parseDuration(duration) {
   return val * factors[unit];
 }
 
+function matchesRoute(targetPath, pattern) {
+  if (!pattern || typeof pattern !== "string") return false;
+  if (pattern.endsWith("*")) {
+    const base = pattern.slice(0, -1).replace(/\/+$/, "");
+    if (!base) return true;
+    return targetPath === base || targetPath.startsWith(`${base}/`);
+  }
+  const clean = pattern.replace(/\/+$/, "") || "/";
+  if (clean === "/") return targetPath === "/";
+  return targetPath === clean || targetPath.startsWith(`${clean}/`);
+}
+
+function matchPermission(granted, required) {
+  if (granted === "*" || granted === required) return true;
+  if (typeof granted === "string" && granted.endsWith(":*")) {
+    const prefix = granted.slice(0, -1); // keeps trailing ":"
+    return typeof required === "string" && required.startsWith(prefix);
+  }
+  return false;
+}
+
 /**
  * Writes the auth cookie on the given store or on next/headers cookies().
  * cookies().set() throws in Server Components (read-only) or without request context:
@@ -271,8 +304,13 @@ async function writeCookie(op, cookieStore, cookieOptions) {
   }
 }
 
+async function tryNextRedirect(url) {
+  const { redirect } = await import("next/navigation");
+  return redirect(url);
+}
+
 /**
- * Authentication and JWT management for Next.js 16 proxy.js,
+ * Authentication, RBAC guards, and JWT management for Next.js 16 proxy.js,
  * Server Actions, Route Handlers, and Electron Desktop.
  */
 class Auth {
@@ -294,13 +332,18 @@ class Auth {
     if (!data || typeof data !== "string" || data.length > 16384) return null;
     try {
       const resolvedSecret = resolveSecret(secret);
-      const [ivHex, tagHex, encryptedHex] = data.split(":");
+      const parts = data.split(":");
+      if (parts.length !== 3) return null;
+      const [ivHex, tagHex, encryptedHex] = parts;
       if (!ivHex || !tagHex || !encryptedHex) return null;
 
       const iv = Buffer.from(ivHex, "hex");
       const tag = Buffer.from(tagHex, "hex");
+      // Strictly enforce standard 96-bit IV and 128-bit GCM auth tag lengths.
+      if (iv.length !== 12 || tag.length !== 16) return null;
+
       const key = getAesKey(resolvedSecret);
-      const decipher = createDecipheriv("aes-256-gcm", key, iv);
+      const decipher = createDecipheriv("aes-256-gcm", key, iv, { authTagLength: 16 });
       decipher.setAuthTag(tag);
 
       let decrypted = decipher.update(encryptedHex, "hex", "utf8");
@@ -358,6 +401,7 @@ class Auth {
 
       const decoded = JSON.parse(Buffer.from(body, "base64url").toString("utf8"));
       if (!decoded || !decoded.data) return null;
+      if (typeof decoded.exp !== "number" || !Number.isFinite(decoded.exp)) return null;
       if (Math.floor(Date.now() / 1000) >= decoded.exp) return null;
 
       const payload = this.decrypt(decoded.data, resolvedSecret);
@@ -373,24 +417,108 @@ class Auth {
   }
 
   /**
+   * Sanitizes a post-login redirect target (`?from=...`) to prevent Open Redirect attacks.
+   * Allows only clean same-origin relative paths starting with a single `/`.
+   * Rejects protocol-relative URLs (`//evil.com`), absolute URLs (`https://...`),
+   * backslashes (`/\evil.com`), control characters, and `javascript:` URIs.
+   * @param {string|null|undefined} target
+   * @param {string} [fallback="/"]
+   * @returns {string}
+   */
+  static safeRedirect(target, fallback = "/") {
+    const safeFallback = typeof fallback === "string" && fallback.startsWith("/") && !fallback.startsWith("//")
+      ? fallback
+      : "/";
+    if (typeof target !== "string") return safeFallback;
+    const trimmed = target.trim();
+    if (!trimmed) return safeFallback;
+    // Block control chars, whitespace inside URL, backslashes, or protocol-relative paths.
+    if (/[\r\n\t\0\\]/.test(trimmed)) return safeFallback;
+    if (!trimmed.startsWith("/") || trimmed.startsWith("//")) return safeFallback;
+
+    try {
+      const parsed = new URL(trimmed, "http://seip.local");
+      if (parsed.origin !== "http://seip.local") return safeFallback;
+      if (!parsed.pathname.startsWith("/")) return safeFallback;
+      return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+    } catch {
+      return safeFallback;
+    }
+  }
+
+  /**
+   * Checks whether `user` holds at least one of the required roles.
+   * Supports both `user.role` (string) and `user.roles` (string[]).
+   * @param {Object|null|undefined} user
+   * @param {string|string[]} roles
+   * @returns {boolean}
+   */
+  static hasRole(user, roles) {
+    if (!user || typeof user !== "object") return false;
+    const required = (Array.isArray(roles) ? roles : [roles])
+      .map((r) => String(r || "").trim())
+      .filter(Boolean);
+    if (required.length === 0) return true;
+
+    const userRoles = new Set();
+    if (typeof user.role === "string" && user.role.trim()) userRoles.add(user.role.trim());
+    if (Array.isArray(user.roles)) {
+      for (const r of user.roles) {
+        if (typeof r === "string" && r.trim()) userRoles.add(r.trim());
+      }
+    }
+    return required.some((r) => userRoles.has(r));
+  }
+
+  /**
+   * Checks whether `user` has a specific permission (supports `"*"` and `"resource:*"` wildcards).
+   * Inspects `user.permissions` and an optional `rolePermissions` map (`{ admin: ["*"], editor: ["posts:*"] }`).
+   * @param {Object|null|undefined} user
+   * @param {string} permission
+   * @param {Record<string, string[]>} [rolePermissions]
+   * @returns {boolean}
+   */
+  static can(user, permission, rolePermissions = null) {
+    if (!user || typeof user !== "object" || !permission) return false;
+
+    const granted = [];
+    if (Array.isArray(user.permissions)) {
+      granted.push(...user.permissions);
+    }
+    if (rolePermissions && typeof rolePermissions === "object") {
+      const roles = [];
+      if (typeof user.role === "string") roles.push(user.role);
+      if (Array.isArray(user.roles)) roles.push(...user.roles);
+      for (const r of roles) {
+        if (Array.isArray(rolePermissions[r])) granted.push(...rolePermissions[r]);
+      }
+    }
+    return granted.some((g) => matchPermission(g, permission));
+  }
+
+  /**
    * Helper for Next.js 16 proxy.js / proxy(request).
-   * Validates authentication and handles automatic redirects for protected and guest routes.
+   * Validates authentication, optional roleRoutes, and handles automatic redirects.
    * @param {Request|Object} request - NextRequest or standard Web Request
    * @param {Object} options
    * @param {string[]} [options.protectedRoutes=[]]
    * @param {string[]} [options.guestOnlyRoutes=[]]
+   * @param {Record<string, string|string[]>} [options.roleRoutes] - e.g. { "/admin": ["admin"] }
    * @param {string} [options.redirectToLogin="/login"]
    * @param {string} [options.redirectToDashboard="/dashboard"]
+   * @param {string} [options.redirectToForbidden] - Defaults to redirectToDashboard
    * @param {string} [options.cookieKey="auth"]
    * @param {string} [options.secret]
-   * @returns {Promise<Response|null>} Redirection Response or null to proceed.
+   * @returns {Promise<Response|null>} Redirection/Error Response or null to proceed.
    */
   static async handleProxy(request, options = {}) {
     const {
       protectedRoutes = [],
       guestOnlyRoutes = [],
+      roleRoutes = null,
       redirectToLogin = "/login",
       redirectToDashboard = "/dashboard",
+      redirectToForbidden = redirectToDashboard,
       cookieKey = "auth",
       secret = process.env.JWT_SECRET,
     } = options;
@@ -401,8 +529,17 @@ class Auth {
       url = new URL(request.url);
       pathname = url.pathname;
     } catch {
-      pathname = request.pathname || "/";
+      const rawPath = request.pathname || (typeof request.url === "string" ? request.url : "/");
+      try {
+        url = new URL(rawPath, "http://localhost");
+        pathname = url.pathname;
+      } catch {
+        pathname = "/";
+        url = new URL("http://localhost/");
+      }
     }
+
+    const baseUrl = url || new URL("http://localhost/");
 
     // Extract token from Cookie or Authorization header
     let token = null;
@@ -427,38 +564,49 @@ class Auth {
       }
     }
 
-    function matchesRoute(targetPath, pattern) {
-      if (!pattern || typeof pattern !== "string") return false;
-      if (pattern.endsWith("*")) {
-        const base = pattern.slice(0, -1).replace(/\/+$/, "");
-        if (!base) return true;
-        return targetPath === base || targetPath.startsWith(`${base}/`);
-      }
-      const clean = pattern.replace(/\/+$/, "") || "/";
-      if (clean === "/") return targetPath === "/";
-      return targetPath === clean || targetPath.startsWith(`${clean}/`);
-    }
-
     const user = token ? this.verifyToken(token, secret) : null;
     const isProtected = protectedRoutes.some((route) => matchesRoute(pathname, route));
     const isGuestOnly = guestOnlyRoutes.some((route) => matchesRoute(pathname, route));
 
+    // Check roleRoutes (matches also imply authentication is required)
+    let requiredRoles = null;
+    if (roleRoutes && typeof roleRoutes === "object") {
+      for (const [pattern, roles] of Object.entries(roleRoutes)) {
+        if (matchesRoute(pathname, pattern)) {
+          requiredRoles = Array.isArray(roles) ? roles : [roles];
+          break;
+        }
+      }
+    }
+
     const isApi = pathname.startsWith("/api/");
 
-    if (isProtected && !user) {
+    if ((isProtected || requiredRoles) && !user) {
       if (isApi) {
         return new Response(JSON.stringify({ error: "Unauthorized" }), {
           status: 401,
           headers: { "Content-Type": "application/json" },
         });
       }
-      const targetUrl = new URL(redirectToLogin, request.url);
-      targetUrl.searchParams.set("from", pathname);
+      const targetUrl = new URL(redirectToLogin, baseUrl);
+      const fromPath = `${pathname}${url?.search || ""}`;
+      targetUrl.searchParams.set("from", fromPath);
+      return Response.redirect(targetUrl.toString(), 307);
+    }
+
+    if (requiredRoles && user && !this.hasRole(user, requiredRoles)) {
+      if (isApi) {
+        return new Response(JSON.stringify({ error: "Forbidden" }), {
+          status: 403,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      const targetUrl = new URL(redirectToForbidden, baseUrl);
       return Response.redirect(targetUrl.toString(), 307);
     }
 
     if (isGuestOnly && user) {
-      const targetUrl = new URL(redirectToDashboard, request.url);
+      const targetUrl = new URL(redirectToDashboard, baseUrl);
       return Response.redirect(targetUrl.toString(), 307);
     }
 
@@ -469,10 +617,21 @@ class Auth {
    * Retrieves current authenticated user in Server Actions or Route Handlers.
    * Compatible with next/headers cookies() or Request.
    * @param {Object} [cookiesOrRequest]
-   * @param {string} [cookieKey="auth"]
+   * @param {string|Object} [cookieKeyOrOptions="auth"]
+   * @param {Object} [options={}]
    * @returns {Promise<Object|null>}
    */
-  static async user(cookiesOrRequest = null, cookieKey = "auth") {
+  static async user(cookiesOrRequest = null, cookieKeyOrOptions = "auth", options = {}) {
+    let cookieKey = "auth";
+    let secret = process.env.JWT_SECRET;
+    if (typeof cookieKeyOrOptions === "object" && cookieKeyOrOptions !== null) {
+      cookieKey = cookieKeyOrOptions.cookieKey || "auth";
+      secret = cookieKeyOrOptions.secret ?? secret;
+    } else {
+      cookieKey = cookieKeyOrOptions || "auth";
+      secret = options?.secret ?? secret;
+    }
+
     let token = null;
 
     if (cookiesOrRequest) {
@@ -508,7 +667,46 @@ class Auth {
 
     if (!token) return null;
     await awaitConnection();
-    return this.verifyToken(token);
+    return this.verifyToken(token, secret);
+  }
+
+  /**
+   * Ensures a request/action is authenticated. Returns the user or throws `AuthError(401)`
+   * (or calls Next.js `redirect(options.redirectTo)` when configured).
+   * @param {Object} [cookiesOrRequest=null]
+   * @param {Object} [options={}]
+   * @returns {Promise<Object>}
+   */
+  static async requireAuth(cookiesOrRequest = null, options = {}) {
+    const { cookieKey = "auth", secret, redirectTo = null, message = "Unauthorized" } = options;
+    const currentUser = await this.user(cookiesOrRequest, cookieKey, { secret });
+    if (!currentUser) {
+      if (redirectTo) {
+        await tryNextRedirect(redirectTo);
+      }
+      throw new AuthError(message, 401, "UNAUTHORIZED");
+    }
+    return currentUser;
+  }
+
+  /**
+   * Ensures the current user is authenticated AND has one of the required roles.
+   * Throws `AuthError(401)` if unauthenticated or `AuthError(403)` if role check fails.
+   * @param {string|string[]} roles
+   * @param {Object} [cookiesOrRequest=null]
+   * @param {Object} [options={}]
+   * @returns {Promise<Object>}
+   */
+  static async requireRole(roles, cookiesOrRequest = null, options = {}) {
+    const { redirectToForbidden = null, forbiddenMessage = "Forbidden" } = options;
+    const currentUser = await this.requireAuth(cookiesOrRequest, options);
+    if (!this.hasRole(currentUser, roles)) {
+      if (redirectToForbidden) {
+        await tryNextRedirect(redirectToForbidden);
+      }
+      throw new AuthError(forbiddenMessage, 403, "FORBIDDEN");
+    }
+    return currentUser;
   }
 
   /**
@@ -516,7 +714,7 @@ class Auth {
    * Automatically sets cookie if cookieStore is provided.
    * @param {Object} data - Payload to store
    * @param {Object} [options={}]
-   * @returns {Promise<{token: string, cookie: Object}>}
+   * @returns {Promise<{token: string, cookie: Object, cookieSet: boolean}>}
    */
   static async login(data, options = {}) {
     const {
@@ -547,14 +745,15 @@ class Auth {
   }
 
   /**
-   * Revokes a signed token server-side (in-memory) until it expires.
+   * Revokes a signed token server-side (in-memory + optional disk persistence) until it expires.
    * A revoked `_sessionId` makes `verifyToken` return null even if the cookie
    * is still presented (e.g. stolen token after logout).
    * @param {string} token
+   * @param {string} [secret]
    * @returns {boolean} true when the session was revoked.
    */
-  static revoke(token) {
-    const payload = this.verifyToken(token);
+  static revoke(token, secret = process.env.JWT_SECRET) {
+    const payload = this.verifyToken(token, secret);
     if (!payload || !payload._sessionId) return false;
     const expMs = tokenExpiryMs(token) || Date.now() + 7 * 24 * 3600 * 1000;
     syncRevocationsFromDisk();
@@ -569,7 +768,7 @@ class Auth {
    * @returns {Promise<boolean>} false when the cookie could not be cleared (a warning is logged).
    */
   static async logout(options = {}) {
-    const { cookieKey = "auth", cookieStore = null } = options;
+    const { cookieKey = "auth", cookieStore = null, secret = process.env.JWT_SECRET } = options;
 
     // Best effort: revoke the session server-side before deleting the cookie.
     try {
@@ -581,22 +780,27 @@ class Auth {
         const store = await requestCookieStore("logout");
         token = store?.get(cookieKey)?.value || null;
       }
-      if (token) this.revoke(token);
+      if (token) this.revoke(token, secret);
     } catch (err) {
       rethrowNextInternal(err);
       // Cookie store unavailable: still clear the cookie below.
     }
 
+    const isProd = process.env.NODE_ENV === "production" && !Config.isDesktop();
     const cookieOptions = {
       name: cookieKey,
       value: "",
+      httpOnly: true,
+      secure: isProd,
+      sameSite: "lax",
       path: "/",
       maxAge: 0,
+      expires: new Date(0),
     };
 
     return writeCookie("logout", cookieStore, cookieOptions);
   }
 }
 
-export { Auth, isNextInternalError };
+export { Auth, AuthError, isNextInternalError };
 export default Auth;

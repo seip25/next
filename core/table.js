@@ -45,9 +45,10 @@ class TableQuery {
     const search = String(readParam(searchParams, "q") ?? "").trim().slice(0, 200);
 
     const sortParam = readParam(searchParams, "sort");
-    const sort = sortParam && sortable.includes(sortParam) ? sortParam : defaultSort;
-    const dirParam = String(readParam(searchParams, "dir") ?? (sortParam ? "asc" : defaultDir)).toLowerCase();
-    const dir = dirParam === "desc" ? "desc" : "asc";
+    const validSort = Boolean(sortParam && sortable.includes(sortParam));
+    const sort = validSort ? sortParam : defaultSort;
+    const rawDir = !validSort && defaultSort ? defaultDir : (readParam(searchParams, "dir") ?? defaultDir);
+    const dir = String(rawDir).toLowerCase() === "desc" ? "desc" : "asc";
 
     const filters = {};
     for (const key of paramKeys(searchParams)) {
@@ -68,7 +69,17 @@ class TableQuery {
    * @returns {{sql: string, params: any[]}}
    */
   static build(query = {}, options = {}) {
-    const { table, select = "*", searchable = [], sortable, filterable, where, dialect = "sqlite", softDelete = false } = options;
+    const {
+      table,
+      select = "*",
+      searchable = [],
+      sortable,
+      filterable,
+      where,
+      dialect = "sqlite",
+      softDelete = false,
+      schema = null,
+    } = options;
     assertIdent(table, "table");
 
     const clauses = [];
@@ -82,25 +93,36 @@ class TableQuery {
 
     const term = String(query.search ?? "").trim();
     if (term && searchable.length > 0) {
-      const like = `%${term.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+      // ESCAPE '!' avoids backslash dialect differences across SQLite, Postgres and MySQL.
+      const like = `%${term.replace(/[!%_]/g, (c) => `!${c}`)}%`;
       const parts = searchable.map((col) => {
         assertIdent(col, "search column");
         params.push(like);
-        if (dialect === "postgres") return `CAST(${col} AS TEXT) ILIKE ? ESCAPE '\\'`;
-        if (dialect === "mysql") return `CAST(${col} AS CHAR) LIKE ? ESCAPE '\\\\'`;
-        return `CAST(${col} AS TEXT) LIKE ? ESCAPE '\\'`;
+        if (dialect === "postgres") return `CAST(${col} AS TEXT) ILIKE ? ESCAPE '!'`;
+        if (dialect === "mysql") return `CAST(${col} AS CHAR) LIKE ? ESCAPE '!'`;
+        return `CAST(${col} AS TEXT) LIKE ? ESCAPE '!'`;
       });
       clauses.push(`(${parts.join(" OR ")})`);
     }
 
-    for (const [col, value] of Object.entries(query.filters || {})) {
+    for (const [col, rawValue] of Object.entries(query.filters || {})) {
       if (filterable && !filterable.includes(col)) continue;
       assertIdent(col, "filter column");
+      let value = rawValue;
+      const colType = String(schema?.[col]?.type || "").toLowerCase();
+      if (colType === "boolean" || colType === "bool") {
+        if (value === "true" || value === "1") value = true;
+        else if (value === "false" || value === "0") value = false;
+      }
       clauses.push(`${col} = ?`);
       params.push(value);
     }
 
-    let sql = `SELECT ${select} FROM ${table}`;
+    const selectSql = Array.isArray(select)
+      ? select.map((c) => assertIdent(c, "select column")).join(", ")
+      : select;
+
+    let sql = `SELECT ${selectSql} FROM ${table}`;
     if (clauses.length) sql += ` WHERE ${clauses.join(" AND ")}`;
     if (query.sort && (!sortable || sortable.includes(query.sort))) {
       assertIdent(query.sort, "sort column");
@@ -133,6 +155,7 @@ class TableQuery {
       table,
       dialect: db.type,
       softDelete: isModel ? Boolean(source.softDelete) && !options.withDeleted : false,
+      schema: isModel ? source.schema : options.schema || null,
     });
 
     const result = await db.paginate(sql, params, {
@@ -140,7 +163,9 @@ class TableQuery {
       limit: query.limit,
       ...(options.maxLimit !== undefined ? { maxLimit: options.maxLimit } : {}),
     });
-    if (isModel && typeof source.filterHidden === "function") {
+    if (isModel && typeof source.formatRow === "function") {
+      result.data = result.data.map((row) => source.formatRow(row, options));
+    } else if (isModel && typeof source.filterHidden === "function") {
       result.data = result.data.map((row) => source.filterHidden(row, options.withHidden));
     }
     return { ...result, query };

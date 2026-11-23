@@ -62,13 +62,25 @@
       "types": "./core/table.d.ts",
       "default": "./core/table.js"
     },
+    "./action": {
+      "types": "./core/action.d.ts",
+      "default": "./core/action.js"
+    },
+    "./cron": {
+      "types": "./core/cron.d.ts",
+      "default": "./core/cron.js"
+    },
+    "./mailer": {
+      "types": "./core/mailer.d.ts",
+      "default": "./core/mailer.js"
+    },
     "./colors": {
       "default": "./core/util/colors.js"
     },
-    "./*": "./*",
     "./env": {
       "default": "./core/util/env.js"
-    }
+    },
+    "./*": "./*"
   },
   "bin": {
     "seip-nextjs": "./bin/cli.js",
@@ -93,6 +105,8 @@
     "ratelimit",
     "orm",
     "migrations",
+    "cron",
+    "mailer",
     "vps",
     "pm2"
   ],
@@ -102,6 +116,9 @@
     "node": ">=22.0.0"
   },
   "scripts": {
+    "dev": "node scripts/dev-server.js",
+    "build": "node --test",
+    "lint": "node scripts/lint.js",
     "test": "node --test"
   },
   "publishConfig": {

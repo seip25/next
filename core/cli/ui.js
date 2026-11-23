@@ -38,6 +38,9 @@ export const UI_COMPONENTS = {
   },
   carousel: { file: "carousel.jsx", deps: ["utils"], client: true, description: "Carousel con scroll-snap, autoplay y dots" },
   "file-upload": { file: "file-upload.jsx", deps: ["utils", "input"], client: true, description: "Dropzone con previews (Server Actions)" },
+  "theme-toggle": { file: "theme-toggle.jsx", deps: ["utils"], client: true, description: "ThemeToggle + useTheme + script anti-FOUC (light/dark/system)" },
+  combobox: { file: "combobox.jsx", deps: ["utils", "input"], client: true, description: "Select buscable accesible con navegación por teclado" },
+  command: { file: "command.jsx", deps: ["utils"], client: true, description: "CommandPalette (Ctrl+K / Cmd+K) con diálogo nativo y grupos" },
 };
 
 const ALIASES = {
@@ -57,6 +60,11 @@ const ALIASES = {
   menu: "dropdown",
   emptystate: "empty-state",
   empty: "empty-state",
+  theme: "theme-toggle",
+  darkmode: "theme-toggle",
+  autocomplete: "combobox",
+  cmdk: "command",
+  "command-palette": "command",
 };
 
 function resolve(names) {

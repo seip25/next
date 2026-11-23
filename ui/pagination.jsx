@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { cn, focusRing } from "./utils";
 
 /** Page numbers with ellipsis: [1, "…", 4, 5, 6, "…", 20] */
@@ -32,9 +33,15 @@ export function Pagination({ page = 1, totalPages = 1, onPageChange, href, sibli
 
   const Item = ({ p, children, label, disabled, active }) =>
     href ? (
-      <a href={disabled ? undefined : href(p)} aria-label={label} aria-current={active ? "page" : undefined} aria-disabled={disabled || undefined} className={btn(active)}>
-        {children}
-      </a>
+      disabled ? (
+        <span aria-label={label} aria-disabled="true" className={btn(active)}>
+          {children}
+        </span>
+      ) : (
+        <Link href={href(p)} aria-label={label} aria-current={active ? "page" : undefined} className={btn(active)}>
+          {children}
+        </Link>
+      )
     ) : (
       <button type="button" onClick={() => go(p)} aria-label={label} aria-current={active ? "page" : undefined} aria-disabled={disabled || undefined} disabled={disabled} className={btn(active)}>
         {children}

@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { cn, focusRing } from "./utils";
 
 /**
@@ -57,11 +58,20 @@ export function Dropdown({ trigger, items = [], align = "end", className, menuCl
                 {item.shortcut && <kbd className="text-xs text-muted">{item.shortcut}</kbd>}
               </>
             );
-            return item.href ? (
-              <a key={i} role="menuitem" href={item.href} className={itemClass(item)} onClick={() => setOpen(false)}>
-                {content}
-              </a>
-            ) : (
+            if (item.href) {
+              const external = /^(https?:|mailto:|tel:)/i.test(item.href) || item.target === "_blank";
+              const rel = item.target === "_blank" ? item.rel || "noopener noreferrer" : item.rel;
+              return external ? (
+                <a key={i} role="menuitem" href={item.href} target={item.target} rel={rel} className={itemClass(item)} onClick={() => setOpen(false)}>
+                  {content}
+                </a>
+              ) : (
+                <Link key={i} role="menuitem" href={item.href} target={item.target} className={itemClass(item)} onClick={() => setOpen(false)}>
+                  {content}
+                </Link>
+              );
+            }
+            return (
               <button
                 key={i}
                 role="menuitem"

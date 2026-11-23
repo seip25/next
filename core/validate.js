@@ -106,15 +106,61 @@ const messages_default = {
   },
 };
 
+const ISO_DATE_RE =
+  /^(\d{4})-(\d{2})-(\d{2})(?:[T\s](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,6}))?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/;
+
+const DANGEROUS_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
 const validators = {
   isEmpty: (value) => value === undefined || value === null || value === "",
-  isEmail: (value) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value),
-  isNumeric: (value) => !isNaN(value) && !isNaN(parseFloat(value)),
-  isAlpha: (value) => /^[a-zA-Z]+$/.test(value),
-  isAlphanumeric: (value) => /^[a-zA-Z0-9]+$/.test(value),
+  isEmail: (value) => typeof value === "string" && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value),
+  isNumeric: (value) => {
+    if (typeof value === "number") return Number.isFinite(value);
+    if (typeof value === "string") {
+      const trimmed = value.trim();
+      return trimmed.length > 0 && Number.isFinite(Number(trimmed));
+    }
+    return false;
+  },
+  isAlpha: (value) => typeof value === "string" && /^\p{L}+$/u.test(value),
+  isAlphanumeric: (value) => typeof value === "string" && /^[\p{L}\p{N}]+$/u.test(value),
   isBoolean: (value) =>
-    value === true || value === false || value === "true" || value === "false",
-  isISO8601: (value) => !isNaN(Date.parse(value)),
+    value === true ||
+    value === false ||
+    value === 1 ||
+    value === 0 ||
+    value === "true" ||
+    value === "false" ||
+    value === "1" ||
+    value === "0" ||
+    value === "on" ||
+    value === "off",
+  isISO8601: (value) => {
+    if (value instanceof Date) return !Number.isNaN(value.getTime());
+    if (typeof value !== "string") return false;
+    const m = ISO_DATE_RE.exec(value.trim());
+    if (!m) return false;
+    const year = Number(m[1]);
+    const month = Number(m[2]);
+    const day = Number(m[3]);
+    if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+    // Verify calendar validity (rejects 2026-02-31, 2025-02-29, etc.)
+    const check = new Date(Date.UTC(year, month - 1, day));
+    if (
+      check.getUTCFullYear() !== year ||
+      check.getUTCMonth() !== month - 1 ||
+      check.getUTCDate() !== day
+    ) {
+      return false;
+    }
+    if (m[4] !== undefined) {
+      const hour = Number(m[4]);
+      const min = Number(m[5]);
+      const sec = m[6] !== undefined ? Number(m[6]) : 0;
+      if (hour > 23 || min > 59 || sec > 59) return false;
+    }
+    return !Number.isNaN(Date.parse(value));
+  },
   isURL: (value) => {
     if (typeof value !== "string" || value.length > 2048) return false;
     try {
@@ -142,6 +188,12 @@ const validators = {
   },
 };
 
+function coerceBoolean(value) {
+  if (value === true || value === 1 || value === "true" || value === "1" || value === "on") return true;
+  if (value === false || value === 0 || value === "false" || value === "0" || value === "off") return false;
+  return value;
+}
+
 /**
  * Universal validation engine for Server Actions, Route Handlers, and FormData.
  */
@@ -165,6 +217,7 @@ class Validator {
     const fromEntries = (iterable) => {
       const out = {};
       for (const [key, val] of iterable.entries()) {
+        if (DANGEROUS_KEYS.has(key)) continue;
         if (key in out) {
           out[key] = Array.isArray(out[key]) ? [...out[key], val] : [out[key], val];
         } else {
@@ -208,7 +261,7 @@ class Validator {
    * e.g. a forged "role" field); `raw` keeps the full parsed input.
    * @param {Object|FormData} input
    * @param {string} [langOverride]
-   * @returns {Promise<{success: boolean, error: boolean, errors: Array<{field: string, message: string}>, message: string[], data: Object}>}
+   * @returns {Promise<{success: boolean, error: boolean, errors: Array<{field: string, message: string}>, message: string[], data: Object, raw: Object}>}
    */
   async validate(input, langOverride = null) {
     const body = await Validator.readInput(input);
@@ -224,9 +277,9 @@ class Validator {
     for (const [field, config] of Object.entries(this.schema)) {
       let value = sanitizedData[field];
 
-      if (config.xss === true && typeof value === "string") {
-        sanitizedData[field] = escapeXss(value);
-        value = sanitizedData[field];
+      if (config.trim === true && typeof value === "string") {
+        value = value.trim();
+        sanitizedData[field] = value;
       }
 
       if (config.required && validators.isEmpty(value)) {
@@ -318,6 +371,22 @@ class Validator {
           messages.push(errorMsg);
           errors.push({ field, message: errorMsg });
         }
+
+        // Optional type coercion after validation passes.
+        if (config.coerce === true) {
+          if (config.number && validators.isNumeric(value)) {
+            value = Number(value);
+            sanitizedData[field] = value;
+          } else if (config.boolean && validators.isBoolean(value)) {
+            value = coerceBoolean(value);
+            sanitizedData[field] = value;
+          }
+        }
+      }
+
+      // Run XSS escaping AFTER length/pattern checks so HTML entities don't inflate string length.
+      if (config.xss === true && typeof sanitizedData[field] === "string") {
+        sanitizedData[field] = escapeXss(sanitizedData[field]);
       }
     }
 
@@ -347,7 +416,8 @@ class Validator {
     if (Array.isArray(obj)) return obj.map((item) => Validator.sanitizeObject(item));
     if (typeof obj === "object" && obj !== null) {
       const sanitized = {};
-      for (const key in obj) {
+      for (const key of Object.keys(obj)) {
+        if (DANGEROUS_KEYS.has(key)) continue;
         sanitized[key] = Validator.sanitizeObject(obj[key]);
       }
       return sanitized;

@@ -23,10 +23,12 @@ export function FileUpload({ name, label, hint, error, accept, multiple = false,
   const [localError, setLocalError] = useState(null);
   const [previews, setPreviews] = useState({});
 
+  const fileKey = (f) => `${f.name}:${f.size}:${f.lastModified}`;
+
   useEffect(() => {
     const urls = {};
     files.forEach((f) => {
-      if (f.type.startsWith("image/")) urls[f.name + f.size] = URL.createObjectURL(f);
+      if (String(f.type || "").toLowerCase().startsWith("image/")) urls[fileKey(f)] = URL.createObjectURL(f);
     });
     setPreviews(urls);
     return () => Object.values(urls).forEach(URL.revokeObjectURL);
@@ -34,11 +36,13 @@ export function FileUpload({ name, label, hint, error, accept, multiple = false,
 
   const matchesAccept = (file) => {
     if (!accept) return true;
+    const type = String(file.type || "").toLowerCase();
+    const fname = String(file.name || "").toLowerCase();
     return accept.split(",").some((rule) => {
       const r = rule.trim().toLowerCase();
-      if (r.startsWith(".")) return file.name.toLowerCase().endsWith(r);
-      if (r.endsWith("/*")) return file.type.startsWith(r.slice(0, -1));
-      return file.type === r;
+      if (r.startsWith(".")) return fname.endsWith(r);
+      if (r.endsWith("/*")) return type.startsWith(r.slice(0, -1));
+      return type === r;
     });
   };
 
@@ -120,29 +124,35 @@ export function FileUpload({ name, label, hint, error, accept, multiple = false,
 
       {files.length > 0 && (
         <ul className="mt-2 space-y-2">
-          {files.map((f, i) => (
-            <li key={f.name + f.size + i} className="flex items-center gap-3 rounded-ui border border-border p-2 text-sm">
-              {previews[f.name + f.size] ? (
-                <img src={previews[f.name + f.size]} alt="" className="size-10 rounded object-cover" />
-              ) : (
-                <span className="flex size-10 items-center justify-center rounded bg-surface-2 text-xs font-semibold uppercase text-muted">
-                  {f.name.split(".").pop()?.slice(0, 4)}
+          {files.map((f, i) => {
+            const fk = fileKey(f);
+            return (
+              <li key={`${fk}:${i}`} className="flex items-center gap-3 rounded-ui border border-border p-2 text-sm">
+                {previews[fk] ? (
+                  <img src={previews[fk]} alt="" className="size-10 rounded object-cover" />
+                ) : (
+                  <span className="flex size-10 items-center justify-center rounded bg-surface-2 text-xs font-semibold uppercase text-muted">
+                    {f.name.split(".").pop()?.slice(0, 4)}
+                  </span>
+                )}
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-medium">{f.name}</span>
+                  <span className="text-xs text-muted">{formatSize(f.size)}</span>
                 </span>
-              )}
-              <span className="min-w-0 flex-1">
-                <span className="block truncate font-medium">{f.name}</span>
-                <span className="text-xs text-muted">{formatSize(f.size)}</span>
-              </span>
-              <button
-                type="button"
-                aria-label={`Quitar ${f.name}`}
-                onClick={() => sync(files.filter((_, j) => j !== i))}
-                className="rounded p-1 text-muted hover:bg-surface-2 hover:text-danger"
-              >
-                ✕
-              </button>
-            </li>
-          ))}
+                <button
+                  type="button"
+                  aria-label={`Quitar ${f.name}`}
+                  onClick={() => {
+                    setLocalError(null);
+                    sync(files.filter((_, j) => j !== i));
+                  }}
+                  className="rounded p-1 text-muted hover:bg-surface-2 hover:text-danger"
+                >
+                  ✕
+                </button>
+              </li>
+            );
+          })}
         </ul>
       )}
     </Field>

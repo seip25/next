@@ -1,6 +1,6 @@
 "use client";
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import { cn } from "./utils";
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
+import { cn, lockBodyScroll } from "./utils";
 import { Button } from "./button";
 
 const sizes = { sm: "max-w-sm", md: "max-w-lg", lg: "max-w-2xl", xl: "max-w-4xl", full: "max-w-[calc(100vw-2rem)] h-[calc(100dvh-2rem)]" };
@@ -12,6 +12,7 @@ const sizes = { sm: "max-w-sm", md: "max-w-lg", lg: "max-w-2xl", xl: "max-w-4xl"
  */
 export function Modal({ open, onClose, title, description, footer, size = "md", dismissible = true, className, children }) {
   const ref = useRef(null);
+  const titleId = useId();
 
   useEffect(() => {
     const dialog = ref.current;
@@ -22,11 +23,7 @@ export function Modal({ open, onClose, title, description, footer, size = "md", 
 
   useEffect(() => {
     if (!open) return;
-    const { overflow } = document.body.style;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = overflow;
-    };
+    return lockBodyScroll();
   }, [open]);
 
   return (
@@ -39,7 +36,7 @@ export function Modal({ open, onClose, title, description, footer, size = "md", 
       onClick={(e) => {
         if (dismissible && e.target === ref.current) onClose?.(); // click on the backdrop
       }}
-      aria-labelledby={title ? "ui-modal-title" : undefined}
+      aria-labelledby={title ? titleId : undefined}
       className={cn(
         "m-auto w-[calc(100%-2rem)] rounded-ui border border-border bg-surface p-0 text-fg shadow-2xl open:animate-ui-pop-in",
         sizes[size] || sizes.md,
@@ -51,7 +48,7 @@ export function Modal({ open, onClose, title, description, footer, size = "md", 
           {(title || dismissible) && (
             <div className="flex items-start justify-between gap-4 px-5 pt-5">
               <div className="grid gap-1">
-                {title && <h2 id="ui-modal-title" className="text-lg font-semibold">{title}</h2>}
+                {title && <h2 id={titleId} className="text-lg font-semibold">{title}</h2>}
                 {description && <p className="text-sm text-muted">{description}</p>}
               </div>
               {dismissible && (

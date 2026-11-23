@@ -611,11 +611,13 @@ test("Model: UUID primary keys are generated and returned by create", async () =
 
 test("CLI: JS migrations run, seeds are tracked and rollback undoes the batch", async () => {
   const originalCwd = process.cwd();
+  const originalAppDir = process.env.APP_DIR;
   const originalLog = console.log;
   const tmp = fs.mkdtempSync(path.join(originalCwd, "tmp-cli-"));
   let databaseModule = null;
 
   try {
+    delete process.env.APP_DIR;
     fs.mkdirSync(path.join(tmp, "database", "migrations"), { recursive: true });
     fs.mkdirSync(path.join(tmp, "database", "seeds"), { recursive: true });
 
@@ -665,6 +667,8 @@ test("CLI: JS migrations run, seeds are tracked and rollback undoes the batch", 
     assert.ok(!afterNames.includes("widgets"), "SQL Down section must run on rollback");
   } finally {
     console.log = originalLog;
+    if (originalAppDir === undefined) delete process.env.APP_DIR;
+    else process.env.APP_DIR = originalAppDir;
     process.chdir(originalCwd);
     if (databaseModule) {
       await databaseModule.database.close();

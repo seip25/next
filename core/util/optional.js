@@ -13,18 +13,42 @@
  * @returns {Promise<any|null>} The module namespace, or null when it is not installed.
  */
 const cache = (globalThis.__seip_next_optional_modules ??= new Map());
+const listeners = (globalThis.__seip_next_optional_listeners ??= new Set());
 
 export function importOptional(name) {
-  if (!cache.has(name)) {
-    const specifier = String(name);
-    cache.set(
-      name,
-      import(/* webpackIgnore: true */ /* turbopackIgnore: true */ /* @vite-ignore */ specifier).catch(
-        () => null
-      )
+  const key = String(name);
+  if (!cache.has(key)) {
+    const specifier = key;
+    const promise = import(/* webpackIgnore: true */ /* turbopackIgnore: true */ /* @vite-ignore */ specifier).catch(
+      () => null
     );
+    cache.set(key, promise);
   }
-  return cache.get(name);
+  return cache.get(key);
+}
+
+/**
+ * Registers a callback invoked whenever `registerModule(name, mod)` is called.
+ * Accepts either `(fn)` (invoked for all modules as `fn(name, mod)`)
+ * or `(moduleName, fn)` (invoked only for that module as `fn(mod)`).
+ * @param {string|((name: string, mod: any) => void)} nameOrFn
+ * @param {(mod: any) => void} [maybeFn]
+ * @returns {() => void} unsubscribe
+ */
+export function onModuleRegistered(nameOrFn, maybeFn) {
+  const listener =
+    typeof nameOrFn === "function"
+      ? nameOrFn
+      : typeof nameOrFn === "string" && typeof maybeFn === "function"
+        ? (registeredName, mod) => {
+            if (registeredName === nameOrFn) maybeFn(mod);
+          }
+        : null;
+  if (!listener) {
+    throw new Error("[SEIP] onModuleRegistered requires a callback function.");
+  }
+  listeners.add(listener);
+  return () => listeners.delete(listener);
 }
 
 /**
@@ -40,7 +64,13 @@ export function importOptional(name) {
  */
 export function registerModule(name, mod) {
   if (!name || !mod) throw new Error("[SEIP] registerModule(name, module) requires both arguments.");
-  cache.set(String(name), Promise.resolve(mod));
+  const key = String(name);
+  cache.set(key, Promise.resolve(mod));
+  for (const listener of listeners) {
+    try {
+      listener(key, mod);
+    } catch {}
+  }
 }
 
 /** Returns the default export (CJS interop) or the namespace itself. */

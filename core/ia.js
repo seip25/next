@@ -2,35 +2,42 @@ import { createHash } from "node:crypto";
 import { RateLimit } from "./ratelimit.js";
 
 /**
- * In-memory cache with LRU eviction for AI responses (Anti-Token-Leak).
+ * In-memory cache with LRU eviction and optional TTL for AI responses (Anti-Token-Leak).
  */
 class MemoryCache {
-  constructor(maxSize = 2000) {
+  constructor(maxSize = 2000, defaultTtlMs = 0) {
     this.maxSize = maxSize;
+    this.defaultTtlMs = defaultTtlMs;
     this.store = new Map();
   }
 
   get(key) {
     if (!this.store.has(key)) return null;
-    const value = this.store.get(key);
+    const entry = this.store.get(key);
+    if (entry.expiresAt && Date.now() >= entry.expiresAt) {
+      this.store.delete(key);
+      return null;
+    }
     // Refresh LRU position
     this.store.delete(key);
-    this.store.set(key, value);
-    return value;
+    this.store.set(key, entry);
+    return entry.value;
   }
 
-  set(key, value) {
+  set(key, value, ttlMs = this.defaultTtlMs) {
     if (this.store.has(key)) {
       this.store.delete(key);
     } else if (this.store.size >= this.maxSize) {
       const oldestKey = this.store.keys().next().value;
       if (oldestKey !== undefined) this.store.delete(oldestKey);
     }
-    this.store.set(key, value);
+    const ttl = Number(ttlMs);
+    const expiresAt = Number.isFinite(ttl) && ttl > 0 ? Date.now() + ttl : 0;
+    this.store.set(key, { value, expiresAt });
   }
 
   has(key) {
-    return this.store.has(key);
+    return this.get(key) !== null;
   }
 
   clear() {
@@ -39,10 +46,11 @@ class MemoryCache {
 }
 
 // Shared across Next.js module instances in the same process.
-const defaultMemoryCache = (globalThis.__seip_next_ia_cache ??= new MemoryCache());
+const defaultMemoryCache = (globalThis.__seip_next_ia_cache ??= new MemoryCache(2000, 24 * 60 * 60 * 1000));
 
 const DEFAULT_TIMEOUT_MS = 30000;
 const DEFAULT_MAX_MESSAGE_LENGTH = 2000;
+const SUPPORTED_PROVIDERS = new Set(["deepseek", "openai", "claude", "anthropic", "gemini"]);
 
 function cleanKey(raw) {
   return String(raw || "").trim().replace(/^["']|["']$/g, "");
@@ -67,7 +75,8 @@ function defaultModel(provider) {
     case "openai":
       return process.env.OPENAI_MODEL || "gpt-4o-mini";
     case "claude":
-      return process.env.ANTHROPIC_MODEL || "claude-haiku-5-5";
+    case "anthropic":
+      return process.env.ANTHROPIC_MODEL || "claude-haiku-4-5";
     case "gemini":
       return process.env.GEMINI_MODEL || "gemini-2.5-flash";
     default:
@@ -77,7 +86,7 @@ function defaultModel(provider) {
 
 /**
  * Decoupled, high-performance AI orchestrator for Next.js and VPS.
- * Provides Anti-Token-Leak protection with in-memory caching and rate limits by default,
+ * Provides Anti-Token-Leak protection with in-memory LRU+TTL caching and rate limits by default,
  * completely independent of any database.
  * Supports DeepSeek, OpenAI, Claude/Anthropic, and Google Gemini.
  */
@@ -107,8 +116,8 @@ class IA {
 
   /**
    * Builds the cache key for a question. It covers everything that changes the answer
-   * (year, provider, model, endpoint, resolved system prompt, question), so an answer
-   * generated for one prompt/tenant is never served to another.
+   * (year, provider, model, endpoint, sampling params, resolved system prompt, question),
+   * so an answer generated for one prompt/tenant is never served to another.
    * @param {Object} params
    * @param {string} params.message
    * @param {string} params.systemPrompt - The RESOLVED system prompt string.
@@ -117,20 +126,20 @@ class IA {
    * @returns {string}
    */
   static cacheKey({ message, systemPrompt, provider = "deepseek", options = {} }) {
-    const model = options.model || (options.models ? options.models.join(",") : defaultModel(provider));
+    const normalizedProvider = String(provider || "deepseek").toLowerCase();
+    const model = options.model || (options.models ? options.models.join(",") : defaultModel(normalizedProvider));
     const year = new Date().getFullYear();
-    return createHash("sha256")
-      .update(
-        JSON.stringify([
-          year,
-          provider,
-          model,
-          options.endpoint || "",
-          String(systemPrompt ?? ""),
-          String(message ?? "").trim().toLowerCase(),
-        ])
-      )
-      .digest("hex");
+    const tuple = [
+      year,
+      normalizedProvider,
+      model,
+      options.endpoint || "",
+      String(systemPrompt ?? ""),
+      String(message ?? "").trim().toLowerCase(),
+    ];
+    if (options.temperature !== undefined) tuple.push(`t:${options.temperature}`);
+    if (options.max_tokens !== undefined) tuple.push(`m:${options.max_tokens}`);
+    return createHash("sha256").update(JSON.stringify(tuple)).digest("hex");
   }
 
   /**
@@ -144,8 +153,8 @@ class IA {
   }
 
   /**
-   * Calls DeepSeek AI API using standard native fetch (zero dependencies),
-   * with fallback to OpenAI SDK if installed.
+   * Calls DeepSeek AI API using standard native fetch (zero dependencies).
+   * Returns "" when API key is missing or on failure so callers never cache fallback text.
    * @param {string} systemPrompt
    * @param {string} userMessage
    * @param {Object} [options={}]
@@ -153,10 +162,7 @@ class IA {
    */
   static async callDeepSeek(systemPrompt, userMessage, options = {}) {
     const apiKey = cleanKey(options.apiKey || process.env.DEEPSEEK_API_KEY);
-
-    if (!apiKey || apiKey === "default") {
-      return options.defaultResponse || "Gracias por tu consulta. Por favor comunícate directamente con nuestro equipo.";
-    }
+    if (!apiKey || apiKey === "default") return "";
 
     const endpoint = options.endpoint || "https://api.deepseek.com/chat/completions";
     const models = options.models || [options.model || defaultModel("deepseek")];
@@ -267,6 +273,7 @@ class IA {
         body: JSON.stringify({
           model,
           max_tokens: options.max_tokens ?? 1024,
+          ...(options.temperature !== undefined ? { temperature: options.temperature } : {}),
           system: systemPrompt,
           messages: [{ role: "user", content: userMessage }],
         }),
@@ -311,6 +318,10 @@ class IA {
       options.endpoint ||
       `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
 
+    const generationConfig = {};
+    if (options.temperature !== undefined) generationConfig.temperature = options.temperature;
+    if (options.max_tokens !== undefined) generationConfig.maxOutputTokens = options.max_tokens;
+
     try {
       const response = await fetch(endpoint, {
         method: "POST",
@@ -318,6 +329,7 @@ class IA {
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: systemPrompt }] },
           contents: [{ role: "user", parts: [{ text: userMessage }] }],
+          ...(Object.keys(generationConfig).length > 0 ? { generationConfig } : {}),
         }),
         signal: timeoutSignal(options),
       });
@@ -337,20 +349,6 @@ class IA {
   /**
    * Processes AI chat with Anti-Token-Leak caching and rate limiting.
    * Completely independent of database by default.
-   *
-   * @param {Object} params
-   * @param {string} params.message - The user's input question
-   * @param {string} [params.ip="127.0.0.1"] - Client IP address for rate limiting
-   * @param {string} [params.userAgent=""] - Client User-Agent
-   * @param {"deepseek"|"openai"|"claude"|"gemini"} [params.provider="deepseek"] - AI provider
-   * @param {string|Function} [params.systemPrompt] - Custom prompt string or generator function
-   * @param {boolean|Object} [params.cache=true] - Enable in-memory cache, or pass custom { get, set }
-   * @param {boolean} [params.rateLimit=true] - Enable rate limiting
-   * @param {number} [params.limitPerMinute=6] - Max requests per minute
-   * @param {number} [params.limitPerDay=30] - Max requests per day
-   * @param {Function} [params.onLog] - Optional hook: async ({ question, response, ip, userAgent, cached, durationMs }) => {}
-   * @param {Object} [params.options] - Provider-specific options
-   * @returns {Promise<{data: {response?: string, error?: string, cached?: boolean, retryAfter?: number}, statusCode: number}>}
    */
   static async processChat(params) {
     const {
@@ -358,10 +356,11 @@ class IA {
       request = null,
       ip: ipParam = null,
       userAgent = "",
-      provider = "deepseek",
+      provider: rawProvider = "deepseek",
       systemPrompt = null,
       cache = true,
       cacheKey: customCacheKey = null,
+      cacheTtlMs = undefined,
       rateLimit = true,
       limitPerMinute = 6,
       limitPerDay = 30,
@@ -369,6 +368,14 @@ class IA {
       onLog = null,
       options = {},
     } = typeof params === "string" ? { message: params } : params;
+
+    const provider = String(rawProvider || "deepseek").trim().toLowerCase();
+    if (!SUPPORTED_PROVIDERS.has(provider)) {
+      return {
+        data: { error: `Proveedor IA no soportado: '${rawProvider}'. Usa deepseek, openai, claude o gemini.` },
+        statusCode: 400,
+      };
+    }
 
     // Without an explicit ip, derive it from the request (spoof-resistant), otherwise
     // every anonymous caller would share a single "127.0.0.1" quota.
@@ -462,7 +469,7 @@ class IA {
     // 5. Store Cache and Invoke onLog hook
     if (aiResponse) {
       if (cacheStore) {
-        await cacheStore.set(cacheKey, aiResponse);
+        await cacheStore.set(cacheKey, aiResponse, cacheTtlMs);
       }
       if (typeof onLog === "function") {
         try {
@@ -491,12 +498,13 @@ class IA {
           ip,
           userAgent,
           cached: false,
+          fallback: true,
           durationMs: Date.now() - startTime,
         });
       } catch {}
     }
 
-    return { data: { response: defaultResp, cached: false }, statusCode: 200 };
+    return { data: { response: defaultResp, cached: false, fallback: true }, statusCode: 200 };
   }
 
   /**
@@ -507,5 +515,5 @@ class IA {
   }
 }
 
-export { IA };
+export { IA, MemoryCache };
 export default IA;

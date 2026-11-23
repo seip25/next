@@ -13,14 +13,17 @@ npm install @seip/nextjs
 | [`Database`](#-base-de-datos) | SQLite (nativo), PostgreSQL y MySQL con singleton, transacciones y paginación | `@seip/nextjs/database` |
 | [`Model`](#-modelos-orm) | ORM liviano: esquema, CRUD, relaciones, soft delete, hash automático y revalidación de caché | `@seip/nextjs/model` |
 | [Migraciones y seeds](#-migraciones-y-seeds) | Diff automático de modelos contra la BD, `up`/`down`, lotes y seeds | CLI |
-| [`Auth`](#-autenticación) | Sesiones cifradas (AES-256-GCM + HMAC), guard para `proxy.js`, login/logout, revocación | `@seip/nextjs/auth` |
+| [`Auth`](#-autenticación) | Sesiones cifradas (AES-256-GCM + HMAC), RBAC, `safeRedirect` y guard para `proxy.js` | `@seip/nextjs/auth` |
+| [`Action`](#-server-actions-y-route-handlers) | `safeAction` (Server Actions), `apiHandler` (Route Handlers) y `HttpError` | `@seip/nextjs/action` |
 | [`Hash`](#-hash-de-contraseñas) | `scrypt` nativo (con soporte para hashes `bcrypt` existentes) | `@seip/nextjs/hash` |
 | [`RateLimit`](#-rate-limit) | Límite de requests por IP real (detrás de nginx) | `@seip/nextjs/ratelimit` |
-| [`Validator`](#-validación) | Validación declarativa con i18n, anti mass-assignment y XSS | `@seip/nextjs/validate` |
-| [`Upload`](#-subida-de-archivos) | Subida segura para Server Actions / Route Handlers | `@seip/nextjs/upload` |
+| [`Validator`](#-validación) | Validación declarativa con i18n, `trim`, `coerce`, anti mass-assignment y XSS | `@seip/nextjs/validate` |
+| [`Upload`](#-subida-de-archivos) | Subida segura, magic bytes, `delete()`, ETag `304` y `Range` `206` | `@seip/nextjs/upload` |
 | [`TableQuery`](#-tablequery-listados-con-búsqueda-filtros-y-orden) | Búsqueda, filtros, orden y paginación del lado del servidor sin SQL injection | `@seip/nextjs/table` |
-| [UI (`make:ui`)](#-ui-componentes-con-tailwind-v4) | Componentes Tailwind v4 copiados a `src/ui`: DataTable, Toast, Modal, Drawer… | CLI |
-| [`IA`](#-ia-con-anti-fuga-de-tokens) | DeepSeek, OpenAI, Claude y Gemini con caché y cuotas | `@seip/nextjs/ia` |
+| [UI (`make:ui`)](#-ui-componentes-con-tailwind-v4) | Componentes Tailwind v4 copiados a `src/ui`: DataTable, Toast, Modal, Combobox, CommandPalette… | CLI |
+| [`Cron`](#-cron-tareas-programadas) | Scheduler 5 campos + presets sin dependencias y seguro ante HMR | `@seip/nextjs/cron` |
+| [`Mailer`](#-mailer-smtp-y-resend) | SMTP nativo (`node:net`/`node:tls`), Resend HTTP y transportes `memory`/`console` | `@seip/nextjs/mailer` |
+| [`IA`](#-ia-con-anti-fuga-de-tokens) | DeepSeek, OpenAI, Claude y Gemini con caché TTL y cuotas | `@seip/nextjs/ia` |
 | [`Seo`](#-seo-sitemap-y-robots) | `sitemap.xml` y `robots.txt` que excluyen rutas privadas | `@seip/nextjs/seo` |
 | [`WebSocketManager`](#-websocket) | Servidor WebSocket con salas y auth (worker de PM2) | `@seip/nextjs/ws` |
 | [`Config`](#-config-y-modo-desktop) | Rutas de la app y datos de usuario (VPS / Electron) | `@seip/nextjs/config` |
@@ -38,6 +41,7 @@ npm install @seip/nextjs
 - [Modelos (ORM)](#-modelos-orm)
 - [Migraciones y seeds](#-migraciones-y-seeds)
 - [Autenticación](#-autenticación)
+- [Server Actions y Route Handlers](#-server-actions-y-route-handlers)
 - [Hash de contraseñas](#-hash-de-contraseñas)
 - [Rate limit](#-rate-limit)
 - [Validación](#-validación)
@@ -47,11 +51,14 @@ npm install @seip/nextjs
 - [IA](#-ia-con-anti-fuga-de-tokens)
 - [SEO](#-seo-sitemap-y-robots)
 - [WebSocket](#-websocket)
+- [Cron](#-cron-tareas-programadas)
+- [Mailer](#-mailer-smtp-y-resend)
 - [Config y modo desktop](#-config-y-modo-desktop)
 - [CLI](#-cli)
 - [Despliegue en VPS](#-despliegue-en-vps-pm2--nginx)
 - [Aplicación de escritorio](#-aplicación-de-escritorio-electron)
 - [Next.js 16: compatibilidad y solución de problemas](#-nextjs-16-compatibilidad-y-solución-de-problemas)
+- [Novedades 0.0.6](#-novedades-006)
 - [Novedades 0.0.5](#-novedades-005)
 - [Novedades 0.0.4](#-novedades-004)
 
@@ -173,6 +180,8 @@ DB_FILE=database/app.db           # SQLite
 | `DEEPSEEK_MODEL` `OPENAI_MODEL` `ANTHROPIC_MODEL` `GEMINI_MODEL` | IA | Modelo por defecto de cada proveedor. |
 | `AI_TIMEOUT_MS` | IA | Timeout por llamada (30000 por defecto). |
 | `WS_PORT` `WS_HOST` `WS_ALLOWED_ORIGINS` | WebSocket | Puerto, host y orígenes permitidos. |
+| `MAIL_TRANSPORT` `SMTP_HOST` `SMTP_PORT` `SMTP_SECURE` `SMTP_USER` `SMTP_PASS` `SMTP_FROM` | Mailer | Configuración SMTP (`smtp`, `resend`, `memory`, `console`). |
+| `RESEND_API_KEY` | Mailer | API Key de Resend cuando usas `transport: "resend"`. |
 
 ---
 
@@ -350,6 +359,29 @@ const users = await User.all({
 
 const page = await User.paginate({ page: 1, limit: 20, where: { role: "user" }, order: "name" });
 ```
+
+### Query Builder fluido, hidratación y helpers en lote
+
+```javascript
+// Query Builder encadenable (mismas protecciones de identificadores y parámetros)
+const activeAdmins = await User.query()
+  .where("active", true)
+  .whereIn("role", ["admin", "editor"])
+  .orWhere("email", "like", "%@empresa.com")
+  .orderBy("created_at", "DESC")
+  .limit(20)
+  .get();
+
+const emails = await User.pluck("email", { active: true });
+await User.createMany([{ name: "Ana", email: "ana@x.com" }, { name: "Luis", email: "luis@x.com" }]);
+await User.increment(userId, "login_count", 1);
+await User.decrement(productId, "stock", 2);
+```
+
+**Hidratación tipada (opt-in):** activa `static hydrate = true` en tu modelo para convertir columnas
+`boolean` (`0/1 → true/false`) y `json` (parseo automático) al leer filas, manteniendo objetos planos
+serializables en React Server Components. Usa `static hydrate = "dates"` si también quieres instancias
+`Date` en columnas `date`/`datetime`/`timestamp`.
 
 Las columnas se validan como identificadores y los valores van como parámetros. Una condición con
 `undefined` o un operador desconocido **lanza error** (en vez de ignorarse y convertir un `DELETE`
@@ -578,19 +610,39 @@ try {
 }
 ```
 
-### 4. Roles
+### 4. Roles, permisos y `safeRedirect`
 
 ```javascript
-// src/lib/guards.js
-import { forbidden, redirect } from "next/navigation";
-import { Auth } from "@seip/nextjs/auth";
+import { Auth, AuthError } from "@seip/nextjs/auth";
 
-export async function requireRole(role) {
-  const user = await Auth.user();
-  if (!user) redirect("/login");
-  if (user.role !== role) forbidden(); // Next 16 (authInterrupts) o lanza tu propio error
-  return user;
-}
+// Protección contra Open Redirect al volver del login (?from=...)
+const destino = Auth.safeRedirect(formData.get("from"), "/dashboard");
+// "//evil.com", "/\\evil.com" o "javascript:..." → "/dashboard"
+
+// Guards listos para Server Components, Server Actions y Route Handlers
+const user = await Auth.requireAuth();                        // lanza AuthError(401) o redirige con { redirectTo: "/login" }
+const admin = await Auth.requireRole(["admin", "superadmin"]); // lanza AuthError(403) si el rol no coincide
+
+// Helpers puros de RBAC (soportan wildcards "*" y "posts:*")
+Auth.hasRole(user, ["admin", "editor"]);
+Auth.can(user, "posts:publish", {
+  admin: ["*"],
+  editor: ["posts:*"],
+  user: ["posts:read"],
+});
+```
+
+También puedes proteger rutas por rol directamente en `proxy.js` con `roleRoutes`:
+
+```javascript
+await Auth.handleProxy(request, {
+  protectedRoutes: ["/dashboard"],
+  roleRoutes: {
+    "/admin": ["admin"],
+    "/api/admin/*": ["admin"],
+  },
+  redirectToForbidden: "/403", // en /api/* responde 403 JSON
+});
 ```
 
 ### Revocación de sesiones
@@ -747,10 +799,14 @@ tal cual a la Server Action.
 > ```javascript
 > // src/app/uploads/[...path]/route.js
 > import { Upload } from "@seip/nextjs/upload";
-> export async function GET(req, { params }) {
->   return Upload.serve((await params).path, { folder: "uploads" });
+> export async function GET(request, { params }) {
+>   // Pasar `request` habilita ETag (304) y HTTP Range (206/416) para video/audio/PDF
+>   return Upload.serve((await params).path, { folder: "uploads", request });
 > }
 > ```
+>
+> También puedes validar magic bytes reales en `Upload.save(file, { verifyMagicBytes: true })` y borrar
+> archivos de forma segura con `await Upload.delete(urlOrFilename, { folder: "uploads" })`.
 >
 > Los Server Actions rechazan bodies de más de 1 MB por defecto: sube
 > `experimental.serverActions.bodySizeLimit` en `next.config` (por ejemplo `"10mb"`) o usa un
@@ -910,6 +966,9 @@ El alias `@/*` viene en `create-next-app`. Si no lo tienes, usa rutas relativas 
 | [DataTable](#datatable) | `datatable.jsx` | client | búsqueda, filtros, orden, paginación, selección, CSV, cards en móvil |
 | [Carousel](#carousel) | `carousel.jsx` | client | scroll-snap, swipe, autoplay, dots |
 | [FileUpload](#fileupload) | `file-upload.jsx` | client | drag & drop, previews, validación |
+| ThemeToggle | `theme-toggle.jsx` | client | `ThemeToggle`, `useTheme`, `THEME_INIT_SCRIPT` anti-FOUC (`light`/`dark`/`system`) |
+| Combobox | `combobox.jsx` | client | select buscable accesible con navegación por teclado |
+| CommandPalette | `command.jsx` | client | paleta `Ctrl+K` / `Cmd+K` sobre `<dialog>` nativo con grupos y búsqueda |
 | UIProvider | `provider.jsx` | client | Toast + Confirm |
 
 **server** = sin hooks de estado: se pueden usar directo en Server Components y en
@@ -1516,6 +1575,102 @@ mismo dominio). Desde el CLI: `npx seip ws:start 3001 --auth`.
 
 ---
 
+## ⚡ Server Actions y Route Handlers
+
+```javascript
+// src/app/posts/actions.js
+"use server";
+import { safeAction, HttpError } from "@seip/nextjs/action";
+import Post from "@/models/post";
+
+export const createPost = safeAction(
+  {
+    auth: true,
+    roles: ["admin", "editor"],
+    schema: { title: { required: true, trim: true, min: 3, max: 160 } },
+    rateLimit: { max: 20, windowMs: 60_000, prefix: "create-post" },
+    revalidatePaths: ["/posts"],
+  },
+  async ({ data, user }) => {
+    if (await Post.exists({ title: data.title })) {
+      throw new HttpError(409, "Ya existe una publicación con ese título");
+    }
+    return { id: await Post.create({ ...data, user_id: user.id }) };
+  }
+);
+```
+
+```javascript
+// src/app/api/posts/[id]/route.js
+import { apiHandler, HttpError } from "@seip/nextjs/action";
+import Post from "@/models/post";
+
+export const PATCH = apiHandler(
+  {
+    auth: true,
+    roles: ["admin", "editor"],
+    schema: { title: { required: true, trim: true, min: 3 } },
+    cors: true,
+  },
+  async ({ params, data }) => {
+    const updated = await Post.update(params.id, data); // params ya viene resuelto (Next 16 async params)
+    if (!updated) throw new HttpError(404, "Publicación no encontrada");
+    return { ok: true };
+  }
+);
+```
+
+- Compatible con `useActionState(action, initialState)` (`(prevState, formData)`) y llamadas directas.
+- Re-lanza automáticamente errores internos de Next (`redirect()`, `notFound()`, etc.).
+- Oculta campos sensibles (`password`, `token`, `secret`) en `values` cuando falla la validación.
+
+---
+
+## ⏰ Cron (tareas programadas)
+
+Scheduler ligero sin dependencias pensado para `src/instrumentation.js` en VPS / PM2 (seguro ante HMR).
+
+```javascript
+// src/instrumentation.js
+import { Cron } from "@seip/nextjs/cron";
+
+export async function register() {
+  if (process.env.NEXT_RUNTIME !== "nodejs") return;
+
+  Cron.schedule("0 3 * * *", async () => {
+    // limpieza diaria a las 03:00 (con protección anti-solapamiento por defecto)
+  }, { name: "nightly-cleanup", timezone: "America/Argentina/Buenos_Aires" });
+}
+```
+
+Soporta sintaxis estándar de 5 campos (`*/15 * * * *`, `0 9 * * 1-5`, `mon-fri`, `jan-dec`) y presets
+(`@daily`, `@hourly`, `@weekly`, `@monthly`, `@yearly`). Utilidades: `Cron.validate(expr)`,
+`Cron.matches(expr, date)`, `Cron.nextRun(expr)`, `Cron.nextRuns(expr, 5)`, `Cron.list()`, `Cron.stopAll()`.
+
+---
+
+## ✉️ Mailer (SMTP y Resend)
+
+Cliente de correo sin dependencias: SMTP nativo sobre `node:net`/`node:tls` (plain, STARTTLS en 587 o
+TLS implícito en 465 con `AUTH PLAIN`/`AUTH LOGIN`), API HTTP de Resend, y modos `memory`/`console`
+para desarrollo y tests.
+
+```javascript
+import { Mailer } from "@seip/nextjs/mailer";
+
+const mailer = new Mailer(); // usa SMTP_HOST, RESEND_API_KEY o cae a "memory"
+
+await mailer.send({
+  to: "cliente@ejemplo.com",
+  subject: "Bienvenido a la plataforma",
+  text: "Hola, tu cuenta ya está lista.",
+  html: "<h1>Hola</h1><p>Tu cuenta ya está lista.</p>",
+  attachments: [{ filename: "factura.pdf", content: pdfBuffer, contentType: "application/pdf" }],
+});
+```
+
+---
+
 ## ⚙️ Config y modo desktop
 
 ```javascript
@@ -1675,6 +1830,26 @@ Notas para Next 16:
   `TableQuery.parse`.
 - `revalidateTag(tag, "max")` se usa internamente (perfil requerido en Next 16).
 - Turbopack es el bundler por defecto en `dev` y `build`: el paquete compila sin configuración.
+
+---
+
+## 🆕 Novedades 0.0.6
+
+**Correcciones (auditoría de bugs reales y silenciosos)**
+- `Database`: invalidación automática de caché al registrar drivers con `registerModule()`, precedencia de configuración explícita sobre `DATABASE_URL`, `_mysqlExec` devuelve `affectedRows`, errores explícitos en fallos de inicialización y `paginate()` seguro ante comentarios SQL al final de la consulta.
+- `Model`: `update()` ya no sobrescribe hashes si llega `""` en campos `hash: true`, filtros de `softDelete` en `update()`/`delete()`/`restore()`/`count()`/`exists()`, soporte real de `limit: 0`, `belongsTo` devuelve `null` en `find()` cuando falta la relación, y `Model.validator()` mapea tipos de esquema (`int`, `float`, `boolean`, `date`, `length`).
+- `Auth`: validación estricta de `exp` numérico en `verifyToken()` y longitudes de IV/authTag en `decrypt()`, preservación de query string en `?from=` dentro de `handleProxy()`, y limpieza de cookie con flags completos (`httpOnly`, `secure`, `sameSite`).
+- `Validator`: `isNumeric` finito, `isISO8601` con verificación real de calendario (rechaza `2026-02-31` y `"123"`), `alpha`/`alphanumeric` con soporte Unicode (`\p{L}`), booleanos de checkbox (`"on"`/`"off"`), `xss` aplicado después de validar longitudes y protección contra prototype pollution.
+- `RateLimit`, `TableQuery`, `IA`, `Upload`, `WebSocketManager` y UI: corrección de cabeceras case-insensitive, cuota diaria de `checkAI`, escape `ESCAPE '!'` portable, modelo Claude por defecto `claude-haiku-4-5`, envío de `temperature`/`max_tokens` a Claude/Gemini, TTL en caché IA, `Upload`/`WS` sin top-level `await`, `WS.close()` sin cerrar el servidor HTTP embebido, y correcciones en `Toast.fromResult`, `DataTable` (inyección CSV y selección multipágina), `Modal`/`Drawer`/`Input` (IDs únicos y bloqueo de scroll con ref-count).
+
+**Nuevo**
+- `@seip/nextjs/action`: `safeAction`, `apiHandler` y `HttpError` para Server Actions y Route Handlers.
+- `@seip/nextjs/auth`: `Auth.safeRedirect()`, `Auth.hasRole()`, `Auth.can()`, `Auth.requireAuth()`, `Auth.requireRole()`, `AuthError` y `roleRoutes` en `handleProxy()`.
+- `@seip/nextjs/model`: Query Builder fluido (`Model.query()`), hidratación tipada opt-in (`static hydrate = true | "dates"`), `createMany()`, `increment()`, `decrement()` y `pluck()`.
+- `@seip/nextjs/cron`: scheduler de 5 campos + presets sin dependencias.
+- `@seip/nextjs/mailer`: envío SMTP nativo (STARTTLS/TLS), Resend HTTP y modo `memory`/`console`.
+- `@seip/nextjs/upload`: `Upload.detectMime()`, `verifyMagicBytes`, `Upload.delete()` y soporte `ETag` (`304`) + `Range` (`206`/`416`) en `Upload.serve()`.
+- `make:ui`: nuevos componentes `theme-toggle`, `combobox` y `command` (`CommandPalette` `Ctrl+K`).
 
 ---
 

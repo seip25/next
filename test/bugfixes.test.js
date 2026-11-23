@@ -384,7 +384,7 @@ test("IA: Claude/Gemini requests use current defaults, headers and timeouts", as
   };
   try {
     assert.equal(await IA.callClaude("sys", "q", { apiKey: "k" }), "Hola mundo");
-    assert.equal(calls[0].body.model, "claude-haiku-5-5");
+    assert.equal(calls[0].body.model, "claude-haiku-4-5");
     assert.ok(calls[0].init.signal, "requests must have a timeout signal");
 
     assert.equal(await IA.callGemini("sys", "q", { apiKey: "secret-key" }), "ok");

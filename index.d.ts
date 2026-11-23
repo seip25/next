@@ -2,6 +2,8 @@ export interface QueryOptions {
   return_row?: boolean;
   /** Do not log the error to the console (it is still thrown). */
   silent?: boolean;
+  /** Return `false` instead of throwing if `_ensureReady()` fails. */
+  silentFailure?: boolean;
   [key: string]: any;
 }
 
@@ -59,6 +61,31 @@ export interface SchemaField {
   hidden?: boolean;
   references?: string | { table: string; column?: string };
   onDelete?: string;
+  [validatorRule: string]: any;
+}
+
+export class ModelQuery<T = any> {
+  select(...cols: Array<string | string[]>): this;
+  where(colOrObj: string | Record<string, any>, opOrVal?: any, maybeVal?: any): this;
+  orWhere(colOrObj: string | Record<string, any>, opOrVal?: any, maybeVal?: any): this;
+  whereIn(col: string, values: any[]): this;
+  whereNotIn(col: string, values: any[]): this;
+  whereNull(col: string): this;
+  whereNotNull(col: string): this;
+  orderBy(col: string, dir?: "ASC" | "DESC" | "asc" | "desc"): this;
+  limit(n: number): this;
+  offset(n: number): this;
+  withDeleted(enabled?: boolean): this;
+  withHidden(enabled?: boolean): this;
+  hydrate(mode?: boolean | "dates"): this;
+  with(relations: { oneMany?: any | any[]; belongsTo?: any | any[] }): this;
+  get(): Promise<T[]>;
+  first(): Promise<T | null>;
+  count(): Promise<number>;
+  exists(): Promise<boolean>;
+  pluck(col: string): Promise<any[]>;
+  paginate(options?: PaginateOptions): Promise<PaginateResult<T>>;
+  delete(options?: { force?: boolean }): Promise<number>;
 }
 
 export class Model {
@@ -66,22 +93,32 @@ export class Model {
   static primaryKey: string;
   static timestamps: boolean;
   static softDelete: boolean;
+  /** Opt-in row hydration (`true` parses json/boolean; `"dates"` also converts date columns to Date). */
+  static hydrate: boolean | "dates";
   static schema: Record<string, SchemaField>;
 
   static getDatabase(): Database;
   static setDatabase(db: Database): void;
   static getCacheTag(): string;
   static invalidateCache(): Promise<void>;
+  static query<T = any>(): ModelQuery<T>;
+  static filterHidden<T = any>(row: T, withHidden?: boolean): T;
+  static hydrateRow<T = any>(row: T, mode?: boolean | "dates"): T;
+  static formatRow<T = any>(row: T, options?: { withHidden?: boolean; hydrate?: boolean | "dates" }): T;
   static find<T = any>(idOrConditions: any, options?: Record<string, any>): Promise<T | null>;
   static all<T = any>(options?: Record<string, any>): Promise<T[]>;
   static paginate<T = any>(options?: PaginateOptions & Record<string, any>): Promise<PaginateResult<T>>;
   static create(data?: Record<string, any>): Promise<number | string>;
-  static update(idOrConditions: any, data?: Record<string, any>): Promise<number>;
+  static createMany(rows?: Array<Record<string, any>>): Promise<Array<number | string>>;
+  static update(idOrConditions: any, data?: Record<string, any>, options?: { withDeleted?: boolean }): Promise<number>;
+  static increment(idOrConditions: any, col: string, amount?: number, options?: { withDeleted?: boolean }): Promise<number>;
+  static decrement(idOrConditions: any, col: string, amount?: number, options?: { withDeleted?: boolean }): Promise<number>;
   static delete(idOrConditions: any, options?: { force?: boolean; cascade?: any[] }): Promise<number>;
   static restore(idOrConditions: any): Promise<number>;
   static first<T = any>(where?: any, options?: Record<string, any>): Promise<T | null>;
-  static count(where?: any): Promise<number>;
-  static exists(where?: any): Promise<boolean>;
+  static pluck(col: string, options?: Record<string, any>): Promise<any[]>;
+  static count(where?: any, options?: { withDeleted?: boolean }): Promise<number>;
+  static exists(where?: any, options?: { withDeleted?: boolean }): Promise<boolean>;
   static firstOrCreate<T = any>(where: any, defaults?: Record<string, any>): Promise<T>;
   static updateOrCreate<T = any>(where: any, values?: Record<string, any>): Promise<T>;
   static toDDL(dialect?: string): string;
@@ -89,24 +126,61 @@ export class Model {
   static validator(mode?: "create" | "update", lang?: string): Validator;
 }
 
+export class AuthError extends Error {
+  status: number;
+  code: string;
+  constructor(message: string, status?: number, code?: string);
+}
+
+/** True for Next.js internal control-flow errors (redirect, notFound, DYNAMIC_SERVER_USAGE, etc.). */
+export function isNextInternalError(err: unknown): boolean;
+
 export class Auth {
   static encrypt(payload: any, secret?: string): string;
   static decrypt(data: string, secret?: string): any;
   static generateToken(payload: any, secret?: string, expiresIn?: string | number): string;
   static verifyToken(token: string, secret?: string): any;
+  /** Sanitizes `?from=...` post-login redirects to prevent Open Redirect attacks. */
+  static safeRedirect(target: string | null | undefined, fallback?: string): string;
+  /** Checks whether `user` holds at least one of the required roles (`user.role` or `user.roles`). */
+  static hasRole(user: any, roles: string | string[]): boolean;
+  /** Checks `user.permissions` and optional `rolePermissions` map (supports `*` and `resource:*`). */
+  static can(user: any, permission: string, rolePermissions?: Record<string, string[]> | null): boolean;
   static handleProxy(
     request: any,
     options?: {
       protectedRoutes?: string[];
       guestOnlyRoutes?: string[];
+      roleRoutes?: Record<string, string | string[]>;
       redirectToLogin?: string;
       redirectToDashboard?: string;
+      redirectToForbidden?: string;
       cookieKey?: string;
       secret?: string;
     }
   ): Promise<Response | null>;
-  static user(cookiesOrRequest?: any, cookieKey?: string): Promise<any>;
-  static revoke(token: string): boolean;
+  static user(
+    cookiesOrRequest?: any,
+    cookieKeyOrOptions?: string | { cookieKey?: string; secret?: string },
+    options?: { secret?: string }
+  ): Promise<any>;
+  static requireAuth(
+    cookiesOrRequest?: any,
+    options?: { cookieKey?: string; secret?: string; redirectTo?: string | null; message?: string }
+  ): Promise<any>;
+  static requireRole(
+    roles: string | string[],
+    cookiesOrRequest?: any,
+    options?: {
+      cookieKey?: string;
+      secret?: string;
+      redirectTo?: string | null;
+      redirectToForbidden?: string | null;
+      message?: string;
+      forbiddenMessage?: string;
+    }
+  ): Promise<any>;
+  static revoke(token: string, secret?: string): boolean;
   static login(
     data: any,
     options?: {
@@ -116,7 +190,7 @@ export class Auth {
       secret?: string;
     }
   ): Promise<{ token: string; cookie: any; cookieSet: boolean }>;
-  static logout(options?: { cookieKey?: string; cookieStore?: any }): Promise<boolean>;
+  static logout(options?: { cookieKey?: string; cookieStore?: any; secret?: string }): Promise<boolean>;
 }
 
 export class Hash {
@@ -149,10 +223,13 @@ export class RateLimit {
       keyGenerator?: (req: any) => string;
     }
   ): {
+    allowed: boolean;
     exceeded: boolean;
     count: number;
     remaining: number;
     resetTime: number;
+    resetAt: number;
+    retryAfter: number;
     response?: Response | null;
   };
 
@@ -166,13 +243,14 @@ export class RateLimit {
     type?: "minute" | "day";
     message?: string;
     retryAfter?: number;
+    response?: Response | null;
   };
 
   static reset(): void;
 }
 
 export class IA {
-  static cache: { get(key: string): any; set(key: string, value: any): void; has?(key: string): boolean; clear?(): void };
+  static cache: { get(key: string): any; set(key: string, value: any, ttlMs?: number): void; has?(key: string): boolean; clear?(): void };
   static cacheKey(params: { message: string; systemPrompt: string; provider?: string; options?: Record<string, any> }): string;
   static resolveSystemPrompt(userQuestion: string, promptDef?: string | ((q: string) => string | Promise<string>)): Promise<string>;
   static getActiveSystemPrompt(userQuestion: string, fallback?: string | ((q: string) => string | Promise<string>)): Promise<string>;
@@ -186,21 +264,23 @@ export class IA {
     request?: any;
     ip?: string;
     userAgent?: string;
-    provider?: "deepseek" | "openai" | "claude" | "gemini";
+    provider?: "deepseek" | "openai" | "claude" | "anthropic" | "gemini";
     systemPrompt?: string | ((q: string) => string | Promise<string>);
-    cache?: boolean | { get(k: string): any; set(k: string, v: any): void };
+    cache?: boolean | { get(k: string): any; set(k: string, v: any, ttlMs?: number): void };
     /** Override the computed cache key. */
     cacheKey?: string;
+    /** Cache entry TTL in milliseconds. */
+    cacheTtlMs?: number;
     /** Reject longer messages with 413 (default 2000 characters). */
     maxMessageLength?: number;
     rateLimit?: boolean;
     limitPerMinute?: number;
     limitPerDay?: number;
-    onLog?: (entry: { question: string; response: string; ip: string; userAgent: string; cached: boolean; durationMs: number; blocked?: boolean }) => Promise<void> | void;
+    onLog?: (entry: { question: string; response: string; ip: string; userAgent: string; cached: boolean; durationMs: number; blocked?: boolean; fallback?: boolean }) => Promise<void> | void;
     /** Provider options: apiKey, model, models, endpoint, timeoutMs (default 30000), max_tokens, temperature, defaultResponse. */
     options?: Record<string, any>;
-  } | string): Promise<{ data: { response?: string; error?: string; cached?: boolean; retryAfter?: number }; statusCode: number }>;
-  static chat(params: any): Promise<{ data: { response?: string; error?: string; cached?: boolean; retryAfter?: number }; statusCode: number }>;
+  } | string): Promise<{ data: { response?: string; error?: string; cached?: boolean; fallback?: boolean; retryAfter?: number }; statusCode: number }>;
+  static chat(params: any): Promise<{ data: { response?: string; error?: string; cached?: boolean; fallback?: boolean; retryAfter?: number }; statusCode: number }>;
 }
 
 export function escapeXss(value: any): string;
@@ -225,6 +305,7 @@ export class Validator {
 }
 
 export class Upload {
+  static detectMime(buffer: Buffer | Uint8Array): string | null;
   static getDestination(folder?: string): string;
   static save(
     file: any,
@@ -232,6 +313,7 @@ export class Upload {
       folder?: string;
       maxSize?: number;
       allowedTypes?: string[];
+      verifyMagicBytes?: boolean;
       allowDangerousExtensions?: boolean;
     }
   ): Promise<{
@@ -241,6 +323,7 @@ export class Upload {
     size: number;
     mimeType: string;
   }>;
+  static delete(urlOrFilename: string, options?: { folder?: string }): Promise<boolean>;
   static storage(folder?: string, options?: { allowDangerousExtensions?: boolean }): any;
   static disk(options?: {
     folder?: string;
@@ -250,8 +333,11 @@ export class Upload {
     allowDangerousExtensions?: boolean;
   }): any;
   static url(filename: string, folder?: string): string;
-  /** Serves an uploaded file from a Route Handler (runtime uploads are not served by `next start`). */
-  static serve(relativePath: string | string[], options?: { folder?: string; cacheControl?: string }): Promise<Response>;
+  /** Serves an uploaded file from a Route Handler with ETag (304) & Range (206) support. */
+  static serve(
+    relativePath: string | string[],
+    options?: { folder?: string; cacheControl?: string; request?: Request | null }
+  ): Promise<Response>;
 }
 
 export interface TableQueryState {
@@ -280,13 +366,14 @@ export class TableQuery {
     query: Partial<TableQueryState>,
     options: {
       table: string;
-      select?: string;
+      select?: string | string[];
       searchable?: string[];
       sortable?: string[];
       filterable?: string[];
       where?: { sql: string; params?: any[] };
       dialect?: string;
       softDelete?: boolean;
+      schema?: Record<string, SchemaField>;
     }
   ): { sql: string; params: any[] };
   static paginate<T = any>(
@@ -296,12 +383,13 @@ export class TableQuery {
       searchable?: string[];
       sortable?: string[];
       filterable?: string[];
-      select?: string;
+      select?: string | string[];
       where?: { sql: string; params?: any[] };
       db?: Database;
       maxLimit?: number;
       withDeleted?: boolean;
       withHidden?: boolean;
+      hydrate?: boolean | "dates";
     }
   ): Promise<PaginateResult<T> & { query: Partial<TableQueryState> }>;
 }
@@ -351,6 +439,213 @@ export class WebSocketManager {
   close(): void;
 }
 
+export class HttpError extends Error {
+  status: number;
+  code: string;
+  details: any;
+  constructor(status?: number, message?: string, options?: { code?: string; details?: any });
+}
+
+export interface SafeActionOptions {
+  schema?: Validator | Record<string, any> | null;
+  lang?: string;
+  auth?: boolean;
+  roles?: string | string[] | null;
+  permission?: string | null;
+  rolePermissions?: Record<string, string[]> | null;
+  cookieKey?: string;
+  cookieStore?: any;
+  secret?: string;
+  rateLimit?: {
+    max?: number;
+    windowMs?: number;
+    prefix?: string;
+    key?: string | ((ctx: { input: any; prevState: any }) => string | Promise<string>);
+    message?: string;
+  } | null;
+  revalidatePaths?: string[] | null;
+  revalidateTags?: string[] | null;
+  onError?: (err: unknown) => void | Promise<void>;
+  unauthenticatedMessage?: string;
+  forbiddenMessage?: string;
+  errorMessage?: string;
+}
+
+export interface SafeActionResult<T = any> {
+  success: boolean;
+  error?: boolean;
+  data?: T;
+  status?: number;
+  code?: string;
+  message?: string;
+  messages?: string[];
+  errors?: Array<{ field: string; message: string }>;
+  values?: Record<string, any>;
+  details?: any;
+  retryAfter?: number;
+}
+
+export function safeAction<T = any>(
+  optionsOrHandler:
+    | SafeActionOptions
+    | ((ctx: { data: any; raw: any; user: any; prevState: any; input: any }) => Promise<T> | T),
+  handler?: (ctx: { data: any; raw: any; user: any; prevState: any; input: any }) => Promise<T> | T
+): (...args: any[]) => Promise<SafeActionResult<T>>;
+
+export interface ApiHandlerOptions {
+  schema?: Validator | Record<string, any> | null;
+  querySchema?: Validator | Record<string, any> | null;
+  lang?: string;
+  auth?: boolean;
+  roles?: string | string[] | null;
+  permission?: string | null;
+  rolePermissions?: Record<string, string[]> | null;
+  cookieKey?: string;
+  secret?: string;
+  rateLimit?: {
+    max?: number;
+    windowMs?: number;
+    prefix?: string;
+    key?: string | ((req: Request) => string | Promise<string>);
+    message?: string;
+  } | null;
+  cors?:
+    | boolean
+    | {
+        origin?: string | string[];
+        methods?: string | string[];
+        headers?: string | string[];
+        credentials?: boolean;
+      };
+  status?: number;
+  onError?: (err: unknown, request: Request) => void | Promise<void>;
+  errorMessage?: string;
+}
+
+export interface ApiHandlerContext {
+  req: Request;
+  request: Request;
+  data: any;
+  raw: any;
+  query: Record<string, any>;
+  params: Record<string, any>;
+  user: any;
+  context: any;
+}
+
+export function apiHandler(
+  optionsOrHandler: ApiHandlerOptions | ((ctx: ApiHandlerContext) => Promise<any> | any),
+  handler?: (ctx: ApiHandlerContext) => Promise<any> | any
+): (request: Request, context?: any) => Promise<Response>;
+
+export interface CronJobOptions {
+  name?: string;
+  preventOverlap?: boolean;
+  runOnInit?: boolean;
+  autoStart?: boolean;
+  timezone?: string | null;
+  onError?: (err: unknown, ctx: { name: string; trigger: string }) => void | Promise<void>;
+}
+
+export interface CronJobStatus {
+  name: string;
+  expr: string;
+  timezone: string | null;
+  active: boolean;
+  running: boolean;
+  runs: number;
+  lastRunAt: Date | null;
+  lastDurationMs: number | null;
+  lastError: string | null;
+  nextRunAt: Date | null;
+}
+
+export interface CronJobHandle {
+  name: string;
+  expr: string;
+  start(): CronJobHandle;
+  stop(): CronJobHandle;
+  runNow(): Promise<boolean>;
+  status(): CronJobStatus;
+}
+
+export class Cron {
+  static parse(expr: string): {
+    expr: string;
+    minute: { values: Set<number>; isWildcard: boolean };
+    hour: { values: Set<number>; isWildcard: boolean };
+    dom: { values: Set<number>; isWildcard: boolean };
+    month: { values: Set<number>; isWildcard: boolean };
+    dow: { values: Set<number>; isWildcard: boolean };
+  };
+  static validate(expr: string): boolean;
+  static matches(exprOrParsed: string | any, date?: Date, timezone?: string | null): boolean;
+  static nextRun(expr: string, fromDate?: Date, timezone?: string | null): Date | null;
+  static nextRuns(expr: string, count?: number, fromDate?: Date, timezone?: string | null): Date[];
+  static schedule(
+    expr: string,
+    task: (ctx: { name: string; trigger: string; scheduledAt: Date }) => void | Promise<void>,
+    options?: CronJobOptions
+  ): CronJobHandle;
+  static get(name: string): CronJobHandle | null;
+  static list(): CronJobStatus[];
+  static stop(name: string): boolean;
+  static stopAll(): void;
+}
+
+export interface MailerConfig {
+  transport?: "smtp" | "resend" | "memory" | "console";
+  host?: string;
+  port?: number;
+  secure?: boolean;
+  starttls?: boolean;
+  rejectUnauthorized?: boolean;
+  user?: string;
+  pass?: string;
+  from?: string;
+  apiKey?: string;
+  heloHost?: string;
+  timeoutMs?: number;
+}
+
+export interface MailAttachment {
+  filename: string;
+  content: Buffer | string;
+  contentType?: string;
+  encoding?: BufferEncoding;
+}
+
+export interface MailMessage {
+  from?: string;
+  to: string | string[];
+  cc?: string | string[];
+  bcc?: string | string[];
+  replyTo?: string;
+  subject?: string;
+  text?: string;
+  html?: string;
+  attachments?: MailAttachment[];
+  headers?: Record<string, string>;
+}
+
+export interface MailSendResult {
+  messageId: string;
+  accepted: string[];
+  transport: string;
+}
+
+export class Mailer {
+  static outbox: Array<Record<string, any>>;
+  outbox: Array<Record<string, any>>;
+  config: Required<Pick<MailerConfig, "transport" | "host" | "port" | "secure" | "starttls" | "rejectUnauthorized" | "user" | "pass" | "from" | "apiKey" | "heloHost" | "timeoutMs">>;
+  constructor(config?: MailerConfig);
+  verify(): Promise<boolean>;
+  send(msg: MailMessage): Promise<MailSendResult>;
+  static clearOutbox(): void;
+  static send(msg: MailMessage, config?: MailerConfig): Promise<MailSendResult>;
+  static verify(config?: MailerConfig): Promise<boolean>;
+}
+
 export const colors: Record<string, (text: string | number) => string> & {
   bold: Record<string, (text: string | number) => string>;
 };
@@ -362,7 +657,10 @@ declare const _default: {
   DB_TYPE: string;
   Config: typeof Config;
   Model: typeof Model;
+  ModelQuery: typeof ModelQuery;
   Auth: typeof Auth;
+  AuthError: typeof AuthError;
+  isNextInternalError: typeof isNextInternalError;
   Hash: typeof Hash;
   RateLimit: typeof RateLimit;
   IA: typeof IA;
@@ -374,6 +672,11 @@ declare const _default: {
   colors: typeof colors;
   registerModule: typeof registerModule;
   TableQuery: typeof TableQuery;
+  safeAction: typeof safeAction;
+  apiHandler: typeof apiHandler;
+  HttpError: typeof HttpError;
+  Cron: typeof Cron;
+  Mailer: typeof Mailer;
 };
 
 export default _default;

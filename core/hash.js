@@ -1,13 +1,9 @@
 import crypto from "node:crypto";
 import { importOptionalDefault } from "./util/optional.js";
 
-/** bcrypt is optional and loaded lazily (only when a bcrypt hash/driver is used). */
-let bcryptPromise = null;
+/** bcrypt is optional and loaded lazily through optional.js (respects registerModule). */
 function loadBcrypt() {
-  if (!bcryptPromise) {
-    bcryptPromise = importOptionalDefault("bcrypt");
-  }
-  return bcryptPromise;
+  return importOptionalDefault("bcrypt");
 }
 
 /**
@@ -163,7 +159,12 @@ class Hash {
     const targetDriver = (options.driver || "scrypt").toLowerCase();
 
     if (targetDriver === "bcrypt") {
-      return !/^\$2[aby]\$\d{2}\$/.test(hash);
+      const match = /^\$2[aby]\$(\d{2})\$/.exec(hash);
+      if (!match) return true;
+      if (options.rounds !== undefined) {
+        return parseInt(match[1], 10) !== Number(options.rounds);
+      }
+      return false;
     }
 
     if (!hash.startsWith("$scrypt$")) return true;

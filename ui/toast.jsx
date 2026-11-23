@@ -170,10 +170,12 @@ export function ToastProvider({ position = "bottom-right", duration = 4000, max 
     toast.fromResult = (result, okText = "Guardado") => {
       if (!result) return;
       if (result.success === false || result.error || result.errors?.length) {
-        const msg = result.message?.[0] ?? result.errors?.[0]?.message ?? result.message ?? "Revisa los datos";
-        return push("error", typeof msg === "string" ? msg : "Revisa los datos");
+        const rawMsg = Array.isArray(result.message) ? result.message[0] : result.message;
+        const msg = (typeof rawMsg === "string" && rawMsg) || result.errors?.[0]?.message || "Revisa los datos";
+        return push("error", msg);
       }
-      return push("success", typeof result.message === "string" ? result.message : okText);
+      const okMsg = Array.isArray(result.message) ? result.message[0] : result.message;
+      return push("success", typeof okMsg === "string" && okMsg ? okMsg : okText);
     };
     const snackbar = {
       show: (message, options = {}) => setSnack({ message, duration: 5000, ...options, key: ++counter }),
@@ -235,6 +237,30 @@ export const toast = Object.assign(emit("default"), {
   info: emit("info"),
   loading: emit("loading"),
   dismiss: (id) => emit("dismiss")(id),
+  fromResult: (result, okText = "Guardado") => {
+    if (!result) return;
+    if (result.success === false || result.error || result.errors?.length) {
+      const rawMsg = Array.isArray(result.message) ? result.message[0] : result.message;
+      const msg = (typeof rawMsg === "string" && rawMsg) || result.errors?.[0]?.message || "Revisa los datos";
+      return emit("error")(msg);
+    }
+    const okMsg = Array.isArray(result.message) ? result.message[0] : result.message;
+    return emit("success")(typeof okMsg === "string" && okMsg ? okMsg : okText);
+  },
+  promise: async (promise, msgs = {}) => {
+    const id = `t${++counter}`;
+    emit("loading")(msgs.loading ?? "Cargando…", { id });
+    try {
+      const value = await (typeof promise === "function" ? promise() : promise);
+      const text = typeof msgs.success === "function" ? msgs.success(value) : msgs.success ?? "Listo";
+      emit("success")(text, { id });
+      return value;
+    } catch (err) {
+      const text = typeof msgs.error === "function" ? msgs.error(err) : msgs.error ?? "Ocurrió un error";
+      emit("error")(text, { id });
+      throw err;
+    }
+  },
 });
 export const snackbar = { show: emit("snackbar") };
 
