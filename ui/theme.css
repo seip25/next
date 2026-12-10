@@ -37,48 +37,48 @@
 :root {
   --ui-surface: #ffffff;
   --ui-surface-2: #f4f4f5;
-  --ui-fg: #18181b;
+  --ui-fg: #09090b;
   --ui-muted: #71717a;
   --ui-border: #e4e4e7;
-  --ui-primary: #4f46e5;
-  --ui-primary-fg: #ffffff;
+  --ui-primary: #18181b;
+  --ui-primary-fg: #fafafa;
   --ui-danger: #dc2626;
   --ui-success: #16a34a;
   --ui-warning: #d97706;
   --ui-info: #0284c7;
-  --ui-ring: #6366f1;
-  --ui-radius: 0.625rem;
+  --ui-ring: #71717a;
+  --ui-radius: 0.5rem;
 }
 
 .dark {
-  --ui-surface: #18181b;
-  --ui-surface-2: #27272a;
+  --ui-surface: #09090b;
+  --ui-surface-2: #18181b;
   --ui-fg: #fafafa;
   --ui-muted: #a1a1aa;
-  --ui-border: #3f3f46;
-  --ui-primary: #818cf8;
-  --ui-primary-fg: #111827;
+  --ui-border: #27272a;
+  --ui-primary: #fafafa;
+  --ui-primary-fg: #18181b;
   --ui-danger: #f87171;
   --ui-success: #4ade80;
   --ui-warning: #fbbf24;
   --ui-info: #38bdf8;
-  --ui-ring: #818cf8;
+  --ui-ring: #a1a1aa;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not(.light) {
-    --ui-surface: #18181b;
-    --ui-surface-2: #27272a;
+    --ui-surface: #09090b;
+    --ui-surface-2: #18181b;
     --ui-fg: #fafafa;
     --ui-muted: #a1a1aa;
-    --ui-border: #3f3f46;
-    --ui-primary: #818cf8;
-    --ui-primary-fg: #111827;
+    --ui-border: #27272a;
+    --ui-primary: #fafafa;
+    --ui-primary-fg: #18181b;
     --ui-danger: #f87171;
     --ui-success: #4ade80;
     --ui-warning: #fbbf24;
     --ui-info: #38bdf8;
-    --ui-ring: #818cf8;
+    --ui-ring: #a1a1aa;
   }
 }
 

@@ -61,7 +61,7 @@ export function Switch({ id, label, description, className, size = "md", ref, ..
             "peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-surface"
           )}
         />
-        <span aria-hidden="true" className={cn("pointer-events-none absolute left-0.5 top-0.5 rounded-full bg-white shadow transition-transform", thumb)} />
+        <span aria-hidden="true" className={cn("pointer-events-none absolute left-0.5 top-0.5 rounded-full bg-white dark:bg-fg peer-checked:bg-primary-fg shadow transition-transform", thumb)} />
       </span>
       {(label || description) && (
         <div className="grid gap-0.5 text-sm">

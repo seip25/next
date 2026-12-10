@@ -1082,7 +1082,7 @@ El alias `@/*` viene en `create-next-app`. Si no lo tienes, usa rutas relativas 
 
 ### Tema y modo oscuro
 
-Todos los colores salen de variables en `theme.css`. Cambia la marca en un solo lugar:
+El tema por defecto usa una paleta monocromática estilo **shadcn/ui (Zinc)** en negros, blancos, grises neutros y bordes definidos (`#18181b` / `#fafafa`). Todos los colores salen de variables en `theme.css`, así que puedes cambiar la marca en un solo lugar:
 
 ```css
 :root {

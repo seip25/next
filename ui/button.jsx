@@ -4,7 +4,7 @@ import { Spinner } from "./spinner";
 const variants = {
   primary: "bg-primary text-primary-fg hover:bg-primary/90 shadow-sm",
   secondary: "bg-surface-2 text-fg hover:bg-surface-2/70 border border-border",
-  outline: "border border-border bg-transparent text-fg hover:bg-surface-2",
+  outline: "border border-border bg-surface text-fg hover:bg-surface-2 shadow-sm",
   ghost: "bg-transparent text-fg hover:bg-surface-2",
   danger: "bg-danger text-white hover:bg-danger/90 shadow-sm",
   "danger-ghost": "bg-transparent text-danger hover:bg-danger/10",
