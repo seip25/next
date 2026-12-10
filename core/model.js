@@ -2,21 +2,14 @@ import { randomUUID } from "node:crypto";
 import { database } from "./database.js";
 import Hash from "./hash.js";
 import Validator from "./validate.js";
+import Cache from "./cache.js";
 
 /**
  * Attempts Next.js cache revalidation if running inside Next.js server environment.
- * @param {string} tag
+ * @param {string|string[]} tags
  */
-async function tryRevalidateTag(tag) {
-  try {
-    const nextCache = await import("next/cache");
-    if (typeof nextCache.revalidateTag === "function") {
-      // Next.js 16 requires a cache-life profile; older versions ignore the 2nd argument.
-      nextCache.revalidateTag(tag, "max");
-    }
-  } catch {
-    // Graceful fallback outside Next.js request context or in CLI
-  }
+async function tryRevalidateTag(tags) {
+  await Cache.revalidate(tags, "max");
 }
 
 /**
@@ -519,12 +512,19 @@ class Model {
     this._dbInstance = db;
   }
 
-  static getCacheTag() {
-    return `model:${this.table}`;
+  static getCacheTag(id = null) {
+    if (id !== null && id !== undefined) {
+      return Cache.tag(`model:${this.table}:${id}`);
+    }
+    return Cache.tag(`model:${this.table}`);
   }
 
-  static async invalidateCache() {
-    await tryRevalidateTag(this.getCacheTag());
+  static async invalidateCache(id = null) {
+    const tags = [this.getCacheTag()];
+    if (id !== null && id !== undefined) {
+      tags.push(this.getCacheTag(id));
+    }
+    await tryRevalidateTag(tags);
   }
 
   static query() {
@@ -858,7 +858,9 @@ class Model {
 
   static async create(data = {}) {
     const insertId = await this._insertOne(data);
-    await this.invalidateCache();
+    await this.invalidateCache(
+      insertId !== null && insertId !== undefined && typeof insertId !== "object" ? insertId : null
+    );
     return insertId;
   }
 
@@ -928,7 +930,8 @@ class Model {
     const sql = `UPDATE ${this.table} SET ${sets.join(", ")} WHERE ${whereClauses.join(" AND ")}`;
     const changes = await this.getDatabase().query(sql, params);
 
-    await this.invalidateCache();
+    const targetId = typeof idOrConditions !== "object" && idOrConditions !== null ? idOrConditions : null;
+    await this.invalidateCache(targetId);
     return changes;
   }
 
@@ -970,7 +973,8 @@ class Model {
 
     const sql = `UPDATE ${this.table} SET ${sets.join(", ")} WHERE ${whereClauses.join(" AND ")}`;
     const changes = await this.getDatabase().query(sql, params);
-    await this.invalidateCache();
+    const targetId = typeof idOrConditions !== "object" && idOrConditions !== null ? idOrConditions : null;
+    await this.invalidateCache(targetId);
     return changes;
   }
 
@@ -1029,7 +1033,8 @@ class Model {
     }
 
     const changes = await this.getDatabase().query(sql, params);
-    await this.invalidateCache();
+    const targetId = typeof idOrConditions !== "object" && idOrConditions !== null ? idOrConditions : null;
+    await this.invalidateCache(targetId);
     return changes;
   }
 
@@ -1058,7 +1063,8 @@ class Model {
     }
     const changes = await this.getDatabase().query(sql, params);
 
-    await this.invalidateCache();
+    const targetId = typeof idOrConditions !== "object" && idOrConditions !== null ? idOrConditions : null;
+    await this.invalidateCache(targetId);
     return changes;
   }
 

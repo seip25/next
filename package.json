@@ -86,6 +86,42 @@
       "types": "./core/admin.d.ts",
       "default": "./core/admin.js"
     },
+    "./cache": {
+      "types": "./core/cache.d.ts",
+      "default": "./core/cache.js"
+    },
+    "./logger": {
+      "types": "./core/logger.d.ts",
+      "default": "./core/logger.js"
+    },
+    "./security": {
+      "types": "./core/security.d.ts",
+      "default": "./core/security.js"
+    },
+    "./webhooks": {
+      "types": "./core/webhooks.d.ts",
+      "default": "./core/webhooks.js"
+    },
+    "./queue": {
+      "types": "./core/queue.d.ts",
+      "default": "./core/queue.js"
+    },
+    "./i18n": {
+      "types": "./core/i18n.d.ts",
+      "default": "./core/i18n.js"
+    },
+    "./sse": {
+      "types": "./core/sse.d.ts",
+      "default": "./core/sse.js"
+    },
+    "./health": {
+      "types": "./core/health.d.ts",
+      "default": "./core/health.js"
+    },
+    "./backup": {
+      "types": "./core/backup.d.ts",
+      "default": "./core/backup.js"
+    },
     "./colors": {
       "default": "./core/util/colors.js"
     },

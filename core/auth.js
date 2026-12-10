@@ -23,6 +23,12 @@ const revocationState = (globalThis.__seip_next_revoked_sessions ??= {
 });
 const revokedSessions = revocationState.map;
 
+const adapterState = (globalThis.__seip_auth_adapter ??= {
+  adapter: null,
+  mode: "fallback",
+  strictPrimary: false,
+});
+
 /**
  * Structured error thrown by Auth.requireAuth() and Auth.requireRole().
  */
@@ -608,7 +614,29 @@ class Auth {
       }
     }
 
-    const user = token ? this.verifyToken(token, secret) : null;
+    const resolveFromAdapter = async () => {
+      if (!adapterState.adapter || typeof adapterState.adapter.getUser !== "function") return null;
+      return adapterState.adapter.getUser({
+        request,
+        headers: request?.headers || null,
+        cookies: request?.cookies || null,
+        cookieKey,
+        secret,
+      });
+    };
+
+    let user = null;
+    if (adapterState.adapter && adapterState.mode === "primary") {
+      user = await resolveFromAdapter();
+      if (!user && !adapterState.strictPrimary && token) {
+        user = this.verifyToken(token, secret);
+      }
+    } else {
+      user = token ? this.verifyToken(token, secret) : null;
+      if (!user && adapterState.adapter) {
+        user = await resolveFromAdapter();
+      }
+    }
     const isProtected = protectedRoutes.some((route) => matchesRoute(pathname, route));
     const isGuestOnly = guestOnlyRoutes.some((route) => matchesRoute(pathname, route));
 
@@ -692,6 +720,89 @@ class Auth {
   }
 
   /**
+   * Registers an external auth adapter (e.g. `Auth.fromBetterAuth(auth)`).
+   * @param {{ getUser: Function, logout?: Function } | Function} adapter
+   * @param {Object} [options={}]
+   * @param {"fallback"|"primary"} [options.mode="fallback"]
+   * @param {boolean} [options.strictPrimary=false]
+   */
+  static useAdapter(adapter, options = {}) {
+    if (!adapter) {
+      this.clearAdapter();
+      return this;
+    }
+    const normalized =
+      typeof adapter === "function" ? { name: "custom", getUser: adapter } : adapter;
+    if (typeof normalized.getUser !== "function") {
+      throw new Error("[AUTH ERROR] Auth adapter must implement a getUser(context) method.");
+    }
+    adapterState.adapter = normalized;
+    adapterState.mode = options.mode === "primary" ? "primary" : "fallback";
+    adapterState.strictPrimary = Boolean(options.strictPrimary);
+    return this;
+  }
+
+  /**
+   * Clears any registered external auth adapter.
+   */
+  static clearAdapter() {
+    adapterState.adapter = null;
+    adapterState.mode = "fallback";
+    adapterState.strictPrimary = false;
+  }
+
+  /**
+   * Creates an Auth adapter wrapping a `better-auth` instance.
+   * Usage: `Auth.useAdapter(Auth.fromBetterAuth(auth))`
+   * @param {Object} betterAuthInstance - Instance exposing `.api.getSession({ headers })`
+   * @param {Object} [options={}]
+   * @param {string} [options.defaultRole="user"]
+   * @param {boolean} [options.register=false]
+   * @param {"fallback"|"primary"} [options.mode="fallback"]
+   */
+  static fromBetterAuth(betterAuthInstance, options = {}) {
+    if (!betterAuthInstance?.api || typeof betterAuthInstance.api.getSession !== "function") {
+      throw new Error("[AUTH ERROR] Auth.fromBetterAuth requires an instance with api.getSession({ headers }).");
+    }
+    const defaultRole = options.defaultRole || "user";
+
+    const adapter = {
+      name: "better-auth",
+      async getUser(ctx = {}) {
+        let hdrs = ctx.headers || ctx.request?.headers || null;
+        if (!hdrs) {
+          try {
+            const nh = await import("next/headers");
+            hdrs = await nh.headers();
+          } catch (err) {
+            rethrowNextInternal(err);
+            hdrs = new Headers();
+          }
+        }
+        const session = await betterAuthInstance.api.getSession({ headers: hdrs });
+        if (!session || !session.user) return null;
+        const u = session.user;
+        const role = u.role || (Array.isArray(u.roles) && u.roles[0]) || defaultRole;
+        return {
+          ...u,
+          id: u.id,
+          email: u.email,
+          name: u.name || "",
+          role,
+          ...(Array.isArray(u.roles) ? { roles: u.roles } : {}),
+          provider: "better-auth",
+          session: session.session || null,
+        };
+      },
+    };
+
+    if (options.register === true) {
+      this.useAdapter(adapter, { mode: options.mode || "fallback", strictPrimary: options.strictPrimary });
+    }
+    return adapter;
+  }
+
+  /**
    * Retrieves current authenticated user in Server Actions or Route Handlers.
    * Compatible with next/headers cookies() or Request.
    * @param {Object} [cookiesOrRequest]
@@ -711,6 +822,7 @@ class Auth {
     }
 
     let token = null;
+    let reqHeaders = cookiesOrRequest?.headers || null;
 
     if (cookiesOrRequest) {
       if (typeof cookiesOrRequest.get === "function") {
@@ -743,9 +855,35 @@ class Auth {
       if (!token) token = await requestBearerToken();
     }
 
-    if (!token) return null;
-    await awaitConnection();
-    return this.verifyToken(token, secret);
+    const resolveAdapter = async () => {
+      if (!adapterState.adapter || typeof adapterState.adapter.getUser !== "function") return null;
+      return adapterState.adapter.getUser({
+        request: cookiesOrRequest?.headers?.get ? cookiesOrRequest : null,
+        headers: reqHeaders,
+        cookies: typeof cookiesOrRequest?.get === "function" ? cookiesOrRequest : null,
+        cookieKey,
+        secret,
+      });
+    };
+
+    if (adapterState.adapter && adapterState.mode === "primary") {
+      const adaptedUser = await resolveAdapter();
+      if (adaptedUser) return adaptedUser;
+      if (adapterState.strictPrimary) return null;
+    }
+
+    let nativeUser = null;
+    if (token) {
+      await awaitConnection();
+      nativeUser = this.verifyToken(token, secret);
+      if (nativeUser) return nativeUser;
+    }
+
+    if (adapterState.adapter && adapterState.mode !== "primary") {
+      return resolveAdapter();
+    }
+
+    return null;
   }
 
   /**

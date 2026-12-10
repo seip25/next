@@ -1,0 +1,710 @@
+import fs from "node:fs";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import colors from "../util/colors.js";
+import AdminKit from "../admin.js";
+import { makeUi } from "./ui.js";
+
+function readJsonLenient(file) {
+  try {
+    const raw = fs.readFileSync(file, "utf8");
+    const cleaned = raw.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+    return JSON.parse(cleaned);
+  } catch {
+    return null;
+  }
+}
+
+function resolveAliasBase(cwd) {
+  for (const name of ["tsconfig.json", "jsconfig.json"]) {
+    const cfg = readJsonLenient(path.join(cwd, name));
+    const atPaths = cfg?.compilerOptions?.paths?.["@/*"];
+    if (Array.isArray(atPaths) && atPaths.length > 0) {
+      const pattern = String(atPaths[0]).replace(/\*$/, "").replace(/\/+$/, "");
+      return path.resolve(cwd, pattern || ".");
+    }
+  }
+  return null;
+}
+
+function resolveImportSpecifier(fromFile, targetPath, aliasRoot) {
+  if (aliasRoot) {
+    const rel = path.relative(aliasRoot, targetPath).split(path.sep).join("/");
+    if (rel && !rel.startsWith("..") && !path.isAbsolute(rel)) {
+      return `@/${rel}`;
+    }
+  }
+  let rel = path.relative(path.dirname(fromFile), targetPath).split(path.sep).join("/");
+  if (!rel.startsWith(".")) rel = `./${rel}`;
+  return rel;
+}
+
+function detectProjectDirs(cwd, customAppDir = null) {
+  const hasSrc = fs.existsSync(path.join(cwd, "src"));
+  const appDir = customAppDir
+    ? path.resolve(cwd, customAppDir)
+    : path.join(cwd, hasSrc ? "src/app" : "app");
+
+  let modelsDir;
+  if (fs.existsSync(path.join(cwd, "src", "models")) || hasSrc) {
+    modelsDir = path.join(cwd, "src", "models");
+  } else if (fs.existsSync(path.join(cwd, "app", "models"))) {
+    modelsDir = path.join(cwd, "app", "models");
+  } else {
+    modelsDir = path.join(cwd, "models");
+  }
+
+  const uiDir = path.join(cwd, hasSrc ? "src/ui" : "ui");
+  return { appDir, modelsDir, uiDir };
+}
+
+function formatLabel(key) {
+  const cleaned = String(key || "")
+    .replace(/[_-]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return cleaned ? cleaned.charAt(0).toUpperCase() + cleaned.slice(1) : key;
+}
+
+async function resolveTargetModel(cwd, target) {
+  const { modelsDir } = detectProjectDirs(cwd);
+  const needle = String(target || "").trim().toLowerCase();
+  if (!needle) {
+    throw new Error("[CRUD ERROR] Debes indicar el nombre del modelo (ej: npx seip make:crud Product).");
+  }
+  if (!fs.existsSync(modelsDir)) {
+    throw new Error(`[CRUD ERROR] No se encontró la carpeta de modelos en ${path.relative(cwd, modelsDir)}.`);
+  }
+
+  const files = fs
+    .readdirSync(modelsDir)
+    .filter((f) => (f.endsWith(".js") || f.endsWith(".mjs")) && !f.endsWith(".d.ts"));
+
+  for (const file of files) {
+    const base = path.basename(file, path.extname(file)).toLowerCase();
+    const fullPath = path.join(modelsDir, file);
+    const mod = await import(`${pathToFileURL(fullPath).href}?t=${Date.now()}`);
+    for (const [expKey, expVal] of Object.entries(mod)) {
+      if (!expVal || typeof expVal.toDDL !== "function" || !expVal.table) continue;
+      const className = String(expVal.name || "").toLowerCase();
+      const tableName = String(expVal.table || "").toLowerCase();
+      if (
+        base === needle ||
+        className === needle ||
+        tableName === needle ||
+        tableName === `${needle}s` ||
+        `${base}s` === needle
+      ) {
+        return {
+          filePath: fullPath,
+          fileBase: path.basename(file, path.extname(file)),
+          exportName: expKey,
+          ModelClass: expVal,
+          info: AdminKit.introspectModel(expVal),
+        };
+      }
+    }
+  }
+
+  throw new Error(`[CRUD ERROR] Modelo '${target}' no encontrado en ${path.relative(cwd, modelsDir)}.`);
+}
+
+function buildFieldList(ModelClass) {
+  const pk = ModelClass.primaryKey || "id";
+  const schema = ModelClass.schema || {};
+  const fields = [];
+
+  for (const [key, def] of Object.entries(schema)) {
+    if (key === pk && def?.auto) continue;
+    if (key === "created_at" || key === "updated_at" || key === "deleted_at") continue;
+    if (def?.hidden && !def?.hash) continue;
+
+    const rawType = String(def?.type || "string").toLowerCase();
+    let kind = "text";
+    if (def?.hash || key === "password") kind = "password";
+    else if (def?.email) kind = "email";
+    else if (Array.isArray(def?.values) && def.values.length > 0) kind = "select";
+    else if (rawType === "boolean" || rawType === "bool") kind = "boolean";
+    else if (rawType === "text" || rawType === "longtext") kind = "textarea";
+    else if (["int", "integer", "float", "decimal", "number", "numeric"].includes(rawType)) kind = "number";
+    else if (rawType === "date") kind = "date";
+
+    fields.push({
+      key,
+      label: formatLabel(key),
+      type: rawType,
+      kind,
+      required: Boolean(def?.required),
+      defaultValue: def?.default !== undefined ? def.default : kind === "boolean" ? false : "",
+      values: Array.isArray(def?.values) ? def.values : null,
+    });
+  }
+
+  return fields;
+}
+
+function buildActionsFile({ modelImportStmt, primaryKey, isIntPk, fields, routePath, needsAuth }) {
+  const boolKeys = fields.filter((f) => f.kind === "boolean").map((f) => f.key);
+  const numKeys = fields.filter((f) => f.kind === "number").map((f) => f.key);
+  const authProp = needsAuth ? "\n    auth: true," : "";
+  const parsePk = isIntPk
+    ? `const id = /^\\d+$/.test(String(raw?.[${JSON.stringify(primaryKey)}] ?? "")) ? Number(raw[${JSON.stringify(primaryKey)}]) : raw?.[${JSON.stringify(primaryKey)}];`
+    : `const id = raw?.[${JSON.stringify(primaryKey)}];`;
+
+  return `"use server";
+
+import { redirect } from "next/navigation";
+import { safeAction } from "@seip/nextjs/action";
+${modelImportStmt}
+
+const BOOLEAN_KEYS = new Set(${JSON.stringify(boolKeys)});
+const NUMBER_KEYS = new Set(${JSON.stringify(numKeys)});
+
+function normalizePayload(data) {
+  const out = {};
+  for (const [k, v] of Object.entries(data || {})) {
+    if (BOOLEAN_KEYS.has(k)) {
+      out[k] = v === true || v === 1 || v === "1" || v === "true" || v === "on";
+    } else if (NUMBER_KEYS.has(k)) {
+      if (v === "" || v === null || v === undefined) continue;
+      const n = Number(v);
+      if (Number.isFinite(n)) out[k] = n;
+    } else {
+      out[k] = v;
+    }
+  }
+  return out;
+}
+
+export const createItemAction = safeAction(
+  {${authProp}
+    schema: Model.validator("create"),
+    revalidatePaths: [${JSON.stringify(routePath)}],
+    revalidateTags: [Model],
+  },
+  async ({ data }) => {
+    await Model.create(normalizePayload(data));
+    redirect(${JSON.stringify(routePath)});
+  }
+);
+
+export const updateItemAction = safeAction(
+  {${authProp}
+    schema: Model.validator("update"),
+    revalidatePaths: [${JSON.stringify(routePath)}],
+    revalidateTags: [Model],
+  },
+  async ({ data, raw }) => {
+    ${parsePk}
+    if (!id) {
+      return { success: false, error: true, status: 400, message: "ID requerido para actualizar." };
+    }
+    await Model.update(id, normalizePayload(data));
+    redirect(${JSON.stringify(routePath)});
+  }
+);
+
+export const deleteItemAction = safeAction(
+  {${authProp}
+    revalidatePaths: [${JSON.stringify(routePath)}],
+    revalidateTags: [Model],
+  },
+  async ({ raw }) => {
+    ${parsePk}
+    if (!id) {
+      return { success: false, error: true, status: 400, message: "ID requerido para eliminar." };
+    }
+    await Model.delete(id);
+    return { success: true, deletedId: id };
+  }
+);
+`;
+}
+
+function buildFormFile({ uiImport, primaryKey, fields, label, routePath }) {
+  return `"use client";
+
+import { useActionState, useState } from "react";
+import Link from "next/link";
+import { Alert, Button, Card, CardBody, CardHeader, Checkbox, Input, Select, Textarea, errorFor } from ${JSON.stringify(uiImport)};
+import { createItemAction, updateItemAction } from "./actions";
+
+const FIELDS = ${JSON.stringify(fields, null, 2)};
+
+function toInitialState(initialValues) {
+  const out = {};
+  for (const field of FIELDS) {
+    const raw = initialValues?.[field.key];
+    if (field.kind === "boolean") {
+      out[field.key] =
+        raw !== undefined && raw !== null
+          ? raw === true || raw === 1 || raw === "1" || raw === "true"
+          : Boolean(field.defaultValue);
+    } else if (field.kind === "password") {
+      out[field.key] = "";
+    } else if (raw !== undefined && raw !== null) {
+      out[field.key] = String(raw);
+    } else if (field.defaultValue !== undefined && field.defaultValue !== null) {
+      out[field.key] = String(field.defaultValue);
+    } else {
+      out[field.key] = "";
+    }
+  }
+  return out;
+}
+
+export function CrudForm({ mode = "create", initialValues = {} }) {
+  const isEdit = mode === "edit";
+  const actionFn = isEdit ? updateItemAction : createItemAction;
+  const [state, formAction, pending] = useActionState(actionFn, null);
+  const [values, setValues] = useState(() => toInitialState(initialValues));
+
+  const setField = (key, val) => {
+    setValues((prev) => ({ ...prev, [key]: val }));
+  };
+
+  return (
+    <Card className="mx-auto max-w-2xl">
+      <CardHeader
+        title={isEdit ? ${JSON.stringify(`Editar ${label}`)} : ${JSON.stringify(`Nuevo ${label}`)}}
+        description={isEdit ? "Modifica los campos necesarios y guarda los cambios" : "Completa los datos para crear el registro"}
+      />
+      <CardBody>
+        <form action={formAction} className="space-y-4">
+          {isEdit && initialValues?.[${JSON.stringify(primaryKey)}] !== undefined && (
+            <input
+              type="hidden"
+              name={${JSON.stringify(primaryKey)}}
+              value={String(initialValues[${JSON.stringify(primaryKey)}])}
+            />
+          )}
+
+          {state?.error && state?.message && (
+            <Alert tone="danger">{state.message}</Alert>
+          )}
+
+          {FIELDS.map((field) => {
+            const err = errorFor(state?.errors, field.key);
+            if (field.kind === "boolean") {
+              return (
+                <div key={field.key} className="py-1">
+                  <input type="hidden" name={field.key} value={values[field.key] ? "true" : "false"} />
+                  <Checkbox
+                    label={field.label}
+                    checked={Boolean(values[field.key])}
+                    onChange={(e) => setField(field.key, e.target.checked)}
+                    error={err}
+                  />
+                </div>
+              );
+            }
+
+            if (field.kind === "textarea") {
+              return (
+                <Textarea
+                  key={field.key}
+                  name={field.key}
+                  label={field.label}
+                  value={values[field.key]}
+                  onChange={(e) => setField(field.key, e.target.value)}
+                  error={err}
+                  required={field.required}
+                />
+              );
+            }
+
+            if (field.kind === "select" && Array.isArray(field.values)) {
+              return (
+                <Select
+                  key={field.key}
+                  name={field.key}
+                  label={field.label}
+                  value={values[field.key]}
+                  options={field.values}
+                  onChange={(e) => setField(field.key, e.target.value)}
+                  error={err}
+                  required={field.required}
+                />
+              );
+            }
+
+            const inputType =
+              field.kind === "number"
+                ? "number"
+                : field.kind === "email"
+                ? "email"
+                : field.kind === "password"
+                ? "password"
+                : field.kind === "date"
+                ? "date"
+                : "text";
+
+            return (
+              <Input
+                key={field.key}
+                name={field.key}
+                type={inputType}
+                step={field.kind === "number" ? "any" : undefined}
+                label={field.label}
+                value={values[field.key]}
+                onChange={(e) => setField(field.key, e.target.value)}
+                error={err}
+                required={!isEdit && field.required}
+              />
+            );
+          })}
+
+          <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
+            <Link href={${JSON.stringify(routePath)}}>
+              <Button type="button" variant="outline">Cancelar</Button>
+            </Link>
+            <Button type="submit" loading={pending}>
+              {isEdit ? "Guardar cambios" : "Crear registro"}
+            </Button>
+          </div>
+        </form>
+      </CardBody>
+    </Card>
+  );
+}
+
+export default CrudForm;
+`;
+}
+
+function buildTableFile({ uiImport, primaryKey, columns, routePath }) {
+  return `"use client";
+
+import { useMemo } from "react";
+import { useRouter } from "next/navigation";
+import { Badge, DataTable } from ${JSON.stringify(uiImport)};
+import { deleteItemAction } from "./actions";
+
+const COLUMNS = ${JSON.stringify(columns, null, 2)};
+
+function formatCell(col, value) {
+  if (value === null || value === undefined || value === "") {
+    return <span className="text-muted">—</span>;
+  }
+  if (col.type === "boolean" || col.type === "bool") {
+    const active = value === true || value === 1 || value === "1" || value === "true";
+    return <Badge tone={active ? "success" : "neutral"} dot>{active ? "Sí" : "No"}</Badge>;
+  }
+  if (col.type === "datetime" || col.type === "date" || col.type === "timestamp") {
+    const d = new Date(value);
+    if (!Number.isNaN(d.getTime())) {
+      return <span className="tabular-nums text-xs text-muted">{d.toLocaleString()}</span>;
+    }
+  }
+  return String(value);
+}
+
+export function CrudTable({ rows = [] }) {
+  const router = useRouter();
+
+  const tableColumns = useMemo(
+    () =>
+      COLUMNS.map((col) => ({
+        key: col.key,
+        label: col.label,
+        sortable: true,
+        render: (_row, value) => formatCell(col, value),
+      })),
+    []
+  );
+
+  const rowActions = useMemo(
+    () => [
+      {
+        label: "Editar",
+        href: (row) => \`${routePath}/\${row[${JSON.stringify(primaryKey)}]}/edit\`,
+      },
+      {
+        label: "Eliminar",
+        danger: true,
+        onClick: async (row) => {
+          const res = await deleteItemAction({ ${primaryKey}: row[${JSON.stringify(primaryKey)}] });
+          router.refresh();
+          return res;
+        },
+      },
+    ],
+    [router]
+  );
+
+  return (
+    <DataTable
+      mode="client"
+      exportable={false}
+      columns={tableColumns}
+      data={rows}
+      rowKey={${JSON.stringify(primaryKey)}}
+      rowActions={rowActions}
+      searchable
+      dense
+    />
+  );
+}
+
+export default CrudTable;
+`;
+}
+
+function buildListPageFile({ modelImportStmt, uiImport, label, routePath, primaryKey }) {
+  return `import Link from "next/link";
+import { Button } from ${JSON.stringify(uiImport)};
+${modelImportStmt}
+import CrudTable from "./table";
+
+export const dynamic = "force-dynamic";
+
+export default async function CrudListPage() {
+  const rows = await Model.all({ orderBy: { ${primaryKey}: "DESC" } });
+  const plainRows = JSON.parse(JSON.stringify(rows || []));
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-6 px-4 py-8">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight text-fg">${label}</h1>
+          <p className="text-sm text-muted">Listado y gestión de registros</p>
+        </div>
+        <Link href="${routePath}/new">
+          <Button>Nuevo ${label}</Button>
+        </Link>
+      </div>
+
+      <CrudTable rows={plainRows} />
+    </div>
+  );
+}
+`;
+}
+
+function buildNewPageFile() {
+  return `import CrudForm from "../form";
+
+export const dynamic = "force-dynamic";
+
+export default function NewItemPage() {
+  return (
+    <div className="mx-auto max-w-4xl px-4 py-8">
+      <CrudForm mode="create" />
+    </div>
+  );
+}
+`;
+}
+
+function buildEditPageFile({ modelImportStmt, primaryKey, isIntPk }) {
+  const idLookup = isIntPk
+    ? `const lookupId = /^\\d+$/.test(String(rawId)) ? Number(rawId) : rawId;`
+    : `const lookupId = rawId;`;
+  return `import { notFound } from "next/navigation";
+${modelImportStmt}
+import CrudForm from "../../form";
+
+export const dynamic = "force-dynamic";
+
+export default async function EditItemPage({ params }) {
+  const resolved = await params;
+  const rawId = resolved?.id;
+  if (!rawId) notFound();
+
+  ${idLookup}
+  const item = await Model.find({ ${primaryKey}: lookupId });
+  if (!item) notFound();
+
+  const plainItem = JSON.parse(JSON.stringify(item));
+
+  return (
+    <div className="mx-auto max-w-4xl px-4 py-8">
+      <CrudForm mode="edit" initialValues={plainItem} />
+    </div>
+  );
+}
+`;
+}
+
+function writeIfChangedOrAllowed(destPath, content, force, cwd, copied, skipped, backedUp) {
+  fs.mkdirSync(path.dirname(destPath), { recursive: true });
+  if (fs.existsSync(destPath)) {
+    const existing = fs.readFileSync(destPath, "utf8");
+    if (!force) {
+      skipped.push(path.relative(cwd, destPath));
+      return;
+    }
+    if (existing !== content) {
+      const bakPath = `${destPath}.bak`;
+      fs.writeFileSync(bakPath, existing, "utf8");
+      backedUp.push(path.relative(cwd, bakPath));
+    }
+  }
+  fs.writeFileSync(destPath, content, "utf8");
+  copied.push(path.relative(cwd, destPath));
+}
+
+export async function makeCrud(modelTarget, options = {}) {
+  const cwd = path.resolve(options.cwd || process.cwd());
+  const log = options.silent ? () => {} : console.log;
+  const force = Boolean(options.force);
+  const needsAuth = Boolean(options.auth);
+
+  const { appDir, uiDir } = detectProjectDirs(cwd, options.dir || null);
+  const aliasRoot = resolveAliasBase(cwd);
+  const { filePath, exportName, ModelClass, info } = await resolveTargetModel(cwd, modelTarget);
+
+  const rawSlug = String(options.route || info.slug || info.table.replace(/_/g, "-"))
+    .trim()
+    .replace(/^\/+|\/+$/g, "");
+  if (!rawSlug || rawSlug.includes("..")) {
+    throw new Error(`[CRUD ERROR] Ruta inválida '${rawSlug}'.`);
+  }
+
+  const routePath = `/${rawSlug}`;
+  const crudDir = path.join(appDir, ...rawSlug.split("/"));
+  const primaryKey = info.primaryKey || "id";
+  const pkType = String(ModelClass.schema?.[primaryKey]?.type || "int").toLowerCase();
+  const isIntPk = ["int", "integer", "bigint"].includes(pkType);
+  const label = info.label || formatLabel(info.table);
+  const fields = buildFieldList(ModelClass);
+
+  const tableColumns = [
+    { key: primaryKey, label: formatLabel(primaryKey), type: "int" },
+    ...fields
+      .filter((f) => f.kind !== "password")
+      .slice(0, 6)
+      .map((f) => ({ key: f.key, label: f.label, type: f.type })),
+  ];
+
+  const modelBaseTarget = filePath.replace(/\.(js|mjs)$/, "");
+
+  const buildModelImport = (fromFile) => {
+    const spec = resolveImportSpecifier(fromFile, modelBaseTarget, aliasRoot);
+    return exportName === "default"
+      ? `import Model from ${JSON.stringify(spec)};`
+      : `import { ${exportName} as Model } from ${JSON.stringify(spec)};`;
+  };
+
+  const actionsPath = path.join(crudDir, "actions.js");
+  const formPath = path.join(crudDir, "form.jsx");
+  const tablePath = path.join(crudDir, "table.jsx");
+  const listPagePath = path.join(crudDir, "page.jsx");
+  const newPagePath = path.join(crudDir, "new", "page.jsx");
+  const editPagePath = path.join(crudDir, "[id]", "edit", "page.jsx");
+
+  const copied = [];
+  const skipped = [];
+  const backedUp = [];
+
+  writeIfChangedOrAllowed(
+    actionsPath,
+    buildActionsFile({
+      modelImportStmt: buildModelImport(actionsPath),
+      primaryKey,
+      isIntPk,
+      fields,
+      routePath,
+      needsAuth,
+    }),
+    force,
+    cwd,
+    copied,
+    skipped,
+    backedUp
+  );
+
+  writeIfChangedOrAllowed(
+    formPath,
+    buildFormFile({
+      uiImport: resolveImportSpecifier(formPath, uiDir, aliasRoot),
+      primaryKey,
+      fields,
+      label,
+      routePath,
+    }),
+    force,
+    cwd,
+    copied,
+    skipped,
+    backedUp
+  );
+
+  writeIfChangedOrAllowed(
+    tablePath,
+    buildTableFile({
+      uiImport: resolveImportSpecifier(tablePath, uiDir, aliasRoot),
+      primaryKey,
+      columns: tableColumns,
+      routePath,
+    }),
+    force,
+    cwd,
+    copied,
+    skipped,
+    backedUp
+  );
+
+  writeIfChangedOrAllowed(
+    listPagePath,
+    buildListPageFile({
+      modelImportStmt: buildModelImport(listPagePath),
+      uiImport: resolveImportSpecifier(listPagePath, uiDir, aliasRoot),
+      label,
+      routePath,
+      primaryKey,
+    }),
+    force,
+    cwd,
+    copied,
+    skipped,
+    backedUp
+  );
+
+  writeIfChangedOrAllowed(newPagePath, buildNewPageFile(), force, cwd, copied, skipped, backedUp);
+
+  writeIfChangedOrAllowed(
+    editPagePath,
+    buildEditPageFile({
+      modelImportStmt: buildModelImport(editPagePath),
+      primaryKey,
+    }),
+    force,
+    cwd,
+    copied,
+    skipped,
+    backedUp
+  );
+
+  const ui = makeUi(
+    ["datatable", "card", "badge", "button", "input", "select", "checkbox", "alert"],
+    { cwd, dir: uiDir, silent: true }
+  );
+
+  // Ensure table exists in configured database when reachable
+  try {
+    const dbInstance = ModelClass.getDatabase();
+    await dbInstance.init();
+    await dbInstance.query(ModelClass.toDDL(dbInstance.type));
+  } catch {
+    // Skip silently if DB is offline during codegen
+  }
+
+  log(colors.bold.green(`\n[OK] CRUD generado para ${label} (${routePath})`));
+  if (copied.length > 0) log(colors.gray(`  Copiados (${copied.length}): ${copied.join(", ")}`));
+  if (skipped.length > 0) log(colors.yellow(`  Ya existían (sin cambios, usa --force): ${skipped.length} archivos`));
+  if (backedUp.length > 0) log(colors.gray(`  Respaldos (.bak): ${backedUp.join(", ")}`));
+  if (ui.copied.length > 0) log(colors.gray(`  Componentes UI copiados: ${ui.copied.join(", ")}`));
+  log("");
+
+  return {
+    routePath,
+    crudDir,
+    copied,
+    skipped,
+    backedUp,
+    uiCopied: ui.copied,
+  };
+}
+
+export default makeCrud;

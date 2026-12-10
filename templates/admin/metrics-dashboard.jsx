@@ -52,28 +52,63 @@ function MeterRow({ label, percent, detail }) {
 
 export function MetricsDashboard({
   initialMetrics,
+  initialCache = null,
   streamEndpoint = null,
   pollEndpoint = "/api/admin/metrics",
+  cacheEndpoint = "/api/admin/cache",
 }) {
   const [metrics, setMetrics] = useState(initialMetrics);
+  const [cacheStats, setCacheStats] = useState(initialCache);
   const [mode, setMode] = useState("poll"); // "sse" | "poll" | "paused"
   const [paused, setPaused] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [clearingCache, setClearingCache] = useState(false);
+  const [cacheMsg, setCacheMsg] = useState("");
 
   const fetchOnce = useCallback(async () => {
     setRefreshing(true);
     try {
-      const res = await fetch(pollEndpoint, { cache: "no-store" });
-      if (res.ok) {
-        const data = await res.json();
+      const [metricsRes, cacheRes] = await Promise.all([
+        fetch(pollEndpoint, { cache: "no-store" }),
+        fetch(cacheEndpoint, { cache: "no-store" }).catch(() => null),
+      ]);
+      if (metricsRes.ok) {
+        const data = await metricsRes.json();
         setMetrics(data);
+      }
+      if (cacheRes?.ok) {
+        const cData = await cacheRes.json();
+        setCacheStats(cData);
       }
     } catch {
       // Keep last known metrics on transient network errors
     } finally {
       setRefreshing(false);
     }
-  }, [pollEndpoint]);
+  }, [pollEndpoint, cacheEndpoint]);
+
+  const clearAppCache = useCallback(async () => {
+    setClearingCache(true);
+    setCacheMsg("");
+    try {
+      const res = await fetch(cacheEndpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.stats) setCacheStats(data.stats);
+        setCacheMsg(`Caché limpiada (${data.cleared ?? 0} entradas · prefijo ${data.prefix || cacheStats?.prefix || "app"})`);
+      } else {
+        setCacheMsg("No se pudo limpiar la caché.");
+      }
+    } catch {
+      setCacheMsg("Error de red al limpiar caché.");
+    } finally {
+      setClearingCache(false);
+    }
+  }, [cacheEndpoint, cacheStats?.prefix]);
 
   useEffect(() => {
     if (paused) {
@@ -247,6 +282,29 @@ export function MetricsDashboard({
                     <span className="text-muted">Tamaño SQLite</span>
                     <span className="tabular-nums text-xs">{formatBytes(db.sizeBytes)}</span>
                   </div>
+                )}
+              </div>
+            )}
+            {cacheStats && (
+              <div className="mt-2 space-y-2 border-t border-border pt-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-muted">Caché ({cacheStats.driver})</span>
+                  <Badge tone="neutral">{cacheStats.prefix}</Badge>
+                </div>
+                <div className="flex items-center justify-between gap-2 text-xs text-muted">
+                  <span>{cacheStats.size ?? 0} claves · {cacheStats.hits ?? 0} hits</span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="xs"
+                    loading={clearingCache}
+                    onClick={clearAppCache}
+                  >
+                    Limpiar caché
+                  </Button>
+                </div>
+                {cacheMsg && (
+                  <p className="text-xs text-primary">{cacheMsg}</p>
                 )}
               </div>
             )}

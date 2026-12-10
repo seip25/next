@@ -1,6 +1,8 @@
 import Auth, { AuthError, isNextInternalError } from "./auth.js";
 import Validator from "./validate.js";
 import RateLimit from "./ratelimit.js";
+import Cache from "./cache.js";
+import Logger from "./logger.js";
 
 /**
  * Structured HTTP error for Server Actions and Route Handlers.
@@ -55,16 +57,16 @@ async function getActionClientIp() {
 async function runRevalidations(paths, tags) {
   if ((!paths || paths.length === 0) && (!tags || tags.length === 0)) return;
   try {
-    const nextCache = await import("next/cache");
-    if (Array.isArray(paths) && typeof nextCache.revalidatePath === "function") {
-      for (const p of paths) {
-        if (typeof p === "string" && p) nextCache.revalidatePath(p);
+    if (Array.isArray(paths) && paths.length > 0) {
+      const nextCache = await import("next/cache");
+      if (typeof nextCache.revalidatePath === "function") {
+        for (const p of paths) {
+          if (typeof p === "string" && p) nextCache.revalidatePath(p);
+        }
       }
     }
-    if (Array.isArray(tags) && typeof nextCache.revalidateTag === "function") {
-      for (const t of tags) {
-        if (typeof t === "string" && t) nextCache.revalidateTag(t, "max");
-      }
+    if (tags && (!Array.isArray(tags) || tags.length > 0)) {
+      await Cache.revalidate(tags, "max");
     }
   } catch (err) {
     if (isNextInternalError(err)) throw err;
@@ -152,6 +154,7 @@ function safeAction(optionsOrHandler, maybeHandler) {
     revalidatePaths = null,
     revalidateTags = null,
     onError = null,
+    logErrors = true,
     unauthenticatedMessage = "No autorizado. Inicia sesión para continuar.",
     forbiddenMessage = "No tienes permisos para realizar esta acción.",
     errorMessage = "Ocurrió un error inesperado al procesar la solicitud.",
@@ -164,6 +167,7 @@ function safeAction(optionsOrHandler, maybeHandler) {
   return async function wrappedAction(...args) {
     const prevState = args.length >= 2 ? args[0] : null;
     const rawInput = args.length >= 2 ? args[1] : args[0] ?? {};
+    let user = null;
 
     try {
       // 1. Optional Rate Limit
@@ -195,7 +199,6 @@ function safeAction(optionsOrHandler, maybeHandler) {
       }
 
       // 2. Optional Authentication & RBAC
-      let user = null;
       if (needsAuth) {
         user = await Auth.user(cookieStore, cookieKey, { secret });
         if (!user) {
@@ -288,6 +291,13 @@ function safeAction(optionsOrHandler, maybeHandler) {
         };
       }
 
+      if (logErrors !== false) {
+        await Logger.error(err, {
+          source: "safeAction",
+          userId: user?.id ?? null,
+        });
+      }
+
       return {
         success: false,
         error: true,
@@ -328,6 +338,7 @@ function apiHandler(optionsOrHandler, maybeHandler) {
     cors = false,
     status: defaultStatus = 200,
     onError = null,
+    logErrors = true,
     errorMessage = "Internal Server Error",
   } = options;
 
@@ -509,6 +520,14 @@ function apiHandler(optionsOrHandler, maybeHandler) {
           err.status || 400,
           rateHeaders
         );
+      }
+
+      if (logErrors !== false) {
+        await Logger.error(err, {
+          source: "apiHandler",
+          method: request?.method || "UNKNOWN",
+          url: Logger.redactUrl(request?.url || ""),
+        });
       }
 
       return jsonResponse(

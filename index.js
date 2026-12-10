@@ -18,6 +18,15 @@ import { Mailer } from "./core/mailer.js";
 import { Otp } from "./core/otp.js";
 import { Metrics } from "./core/metrics.js";
 import { AdminKit } from "./core/admin.js";
+import { Cache } from "./core/cache.js";
+import { Logger } from "./core/logger.js";
+import { Security } from "./core/security.js";
+import { Webhooks, ApiKey } from "./core/webhooks.js";
+import { Queue } from "./core/queue.js";
+import { I18n } from "./core/i18n.js";
+import { Sse } from "./core/sse.js";
+import { Health } from "./core/health.js";
+import { Backup } from "./core/backup.js";
 
 export {
   Database,
@@ -49,6 +58,16 @@ export {
   Otp,
   Metrics,
   AdminKit,
+  Cache,
+  Logger,
+  Security,
+  Webhooks,
+  ApiKey,
+  Queue,
+  I18n,
+  Sse,
+  Health,
+  Backup,
 };
 
 export default {
@@ -81,4 +100,14 @@ export default {
   Otp,
   Metrics,
   AdminKit,
+  Cache,
+  Logger,
+  Security,
+  Webhooks,
+  ApiKey,
+  Queue,
+  I18n,
+  Sse,
+  Health,
+  Backup,
 };

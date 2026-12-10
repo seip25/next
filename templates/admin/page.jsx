@@ -2,6 +2,7 @@ import Link from "next/link";
 import { cookies } from "next/headers";
 import { Auth } from "@seip/nextjs/auth";
 import { AdminKit } from "@seip/nextjs/admin";
+import { Cache } from "@seip/nextjs/cache";
 import { Metrics } from "@seip/nextjs/metrics";
 import { Card, CardBody, CardHeader } from "{{UI_IMPORT}}";
 import MetricsDashboard from "./metrics-dashboard";
@@ -21,6 +22,7 @@ export default async function AdminDashboardPage() {
     Metrics.collect({ includeDb: true }),
     Promise.resolve(AdminKit.hasGoMetricsStream() ? "/api/admin/metrics/stream" : null),
   ]);
+  const initialCache = Cache.stats();
 
   return (
     <div className="space-y-6">
@@ -31,7 +33,11 @@ export default async function AdminDashboardPage() {
         </p>
       </div>
 
-      <MetricsDashboard initialMetrics={initialMetrics} streamEndpoint={streamEndpoint} />
+      <MetricsDashboard
+        initialMetrics={initialMetrics}
+        initialCache={initialCache}
+        streamEndpoint={streamEndpoint}
+      />
 
       <section className="space-y-3">
         <h2 className="text-base font-semibold tracking-tight">Modelos registrados</h2>

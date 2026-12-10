@@ -1,3 +1,26 @@
+import { Cache } from "./core/cache";
+import { Logger } from "./core/logger";
+import { Security } from "./core/security";
+import { Webhooks, ApiKey } from "./core/webhooks";
+import { Queue } from "./core/queue";
+import { I18n } from "./core/i18n";
+import { Sse } from "./core/sse";
+import { Health } from "./core/health";
+import { Backup } from "./core/backup";
+
+export {
+  Cache,
+  Logger,
+  Security,
+  Webhooks,
+  ApiKey,
+  Queue,
+  I18n,
+  Sse,
+  Health,
+  Backup,
+};
+
 export interface QueryOptions {
   return_row?: boolean;
   /** Do not log the error to the console (it is still thrown). */
@@ -99,8 +122,8 @@ export class Model {
 
   static getDatabase(): Database;
   static setDatabase(db: Database): void;
-  static getCacheTag(): string;
-  static invalidateCache(): Promise<void>;
+  static getCacheTag(id?: number | string | null): string;
+  static invalidateCache(id?: number | string | null): Promise<void>;
   static query<T = any>(): ModelQuery<T>;
   static filterHidden<T = any>(row: T, withHidden?: boolean): T;
   static hydrateRow<T = any>(row: T, mode?: boolean | "dates"): T;
@@ -161,6 +184,15 @@ export class Auth {
       secret?: string;
     }
   ): Promise<Response | null>;
+  static useAdapter(
+    adapter: { getUser: (ctx: Record<string, any>) => Promise<any>; name?: string } | ((ctx: Record<string, any>) => Promise<any>) | null,
+    options?: { mode?: "fallback" | "primary"; strictPrimary?: boolean }
+  ): typeof Auth;
+  static clearAdapter(): void;
+  static fromBetterAuth(
+    betterAuthInstance: { api: { getSession: (args: { headers: any }) => Promise<any> } },
+    options?: { defaultRole?: string; register?: boolean; mode?: "fallback" | "primary"; strictPrimary?: boolean }
+  ): { name: string; getUser: (ctx?: Record<string, any>) => Promise<any> };
   static user(
     cookiesOrRequest?: any,
     cookieKeyOrOptions?: string | { cookieKey?: string; secret?: string },
@@ -466,8 +498,9 @@ export interface SafeActionOptions {
     message?: string;
   } | null;
   revalidatePaths?: string[] | null;
-  revalidateTags?: string[] | null;
+  revalidateTags?: Array<string | typeof Model> | null;
   onError?: (err: unknown) => void | Promise<void>;
+  logErrors?: boolean;
   unauthenticatedMessage?: string;
   forbiddenMessage?: string;
   errorMessage?: string;
@@ -521,6 +554,7 @@ export interface ApiHandlerOptions {
       };
   status?: number;
   onError?: (err: unknown, request: Request) => void | Promise<void>;
+  logErrors?: boolean;
   errorMessage?: string;
 }
 
@@ -864,6 +898,16 @@ declare const _default: {
   Otp: typeof Otp;
   Metrics: typeof Metrics;
   AdminKit: typeof AdminKit;
+  Cache: typeof Cache;
+  Logger: typeof Logger;
+  Security: typeof Security;
+  Webhooks: typeof Webhooks;
+  ApiKey: typeof ApiKey;
+  Queue: typeof Queue;
+  I18n: typeof I18n;
+  Sse: typeof Sse;
+  Health: typeof Health;
+  Backup: typeof Backup;
 };
 
 export default _default;

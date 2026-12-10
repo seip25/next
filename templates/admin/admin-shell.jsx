@@ -7,6 +7,7 @@ import { Badge, Button, Drawer, ThemeToggle, cn } from "{{UI_IMPORT}}";
 
 function SidebarContent({ user, menu, pathname, logoutAction, onNavigate }) {
   const isOverview = pathname === "/admin";
+  const isLogs = pathname === "/admin/logs" || pathname.startsWith("/admin/logs/");
 
   return (
     <div className="flex h-full flex-col justify-between gap-6">
@@ -36,6 +37,20 @@ function SidebarContent({ user, menu, pathname, logoutAction, onNavigate }) {
               <path strokeLinecap="round" strokeLinejoin="round" d="M3 13h4l3-8 4 14 3-6h4" />
             </svg>
             <span>Resumen y métricas</span>
+          </Link>
+          <Link
+            href="/admin/logs"
+            onClick={onNavigate}
+            aria-current={isLogs ? "page" : undefined}
+            className={cn(
+              "flex items-center gap-2.5 rounded-ui px-2.5 py-2 text-sm font-medium transition-colors",
+              isLogs ? "bg-primary/10 text-primary" : "text-muted hover:bg-surface-2 hover:text-fg"
+            )}
+          >
+            <svg className="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 12h16M4 18h10" />
+            </svg>
+            <span>Logs del sistema</span>
           </Link>
         </nav>
 

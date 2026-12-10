@@ -21,7 +21,11 @@ export const ADMIN_TEMPLATE_FILES = [
   "page.jsx",
   "login-page.jsx",
   "model-page.jsx",
+  "logs-viewer.jsx",
+  "logs-page.jsx",
   "api-metrics-route.js",
+  "api-logs-route.js",
+  "api-cache-route.js",
 ];
 
 function readJsonLenient(file) {
@@ -143,7 +147,11 @@ export async function setupAdmin(options = {}) {
     ["page.jsx", path.join(appDir, "admin", "page.jsx")],
     ["login-page.jsx", path.join(appDir, "admin", "login", "page.jsx")],
     ["model-page.jsx", path.join(appDir, "admin", "models", "[slug]", "page.jsx")],
+    ["logs-viewer.jsx", path.join(appDir, "admin", "logs", "logs-viewer.jsx")],
+    ["logs-page.jsx", path.join(appDir, "admin", "logs", "page.jsx")],
     ["api-metrics-route.js", path.join(appDir, "api", "admin", "metrics", "route.js")],
+    ["api-logs-route.js", path.join(appDir, "api", "admin", "logs", "route.js")],
+    ["api-cache-route.js", path.join(appDir, "api", "admin", "cache", "route.js")],
   ];
 
   const copied = [];
@@ -176,7 +184,7 @@ export async function setupAdmin(options = {}) {
   }
 
   const ui = makeUi(
-    ["datatable", "card", "badge", "button", "input", "alert", "drawer", "theme-toggle", "provider"],
+    ["datatable", "card", "badge", "button", "input", "select", "alert", "drawer", "theme-toggle", "provider"],
     { cwd, dir: uiDir, silent: true }
   );
 

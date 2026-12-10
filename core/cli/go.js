@@ -8,7 +8,9 @@ const TEMPLATE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 
 
 export const GO_TEMPLATE_FILES = [
   "auth.go",
+  "cache.go",
   "sse.go",
+  "webhooks.go",
   "metrics.go",
   "metrics_linux.go",
   "metrics_other.go",
@@ -18,7 +20,9 @@ export const GO_TEMPLATE_FILES = [
 
 const INTERNAL_SEIP_FILES = [
   "auth.go",
+  "cache.go",
   "sse.go",
+  "webhooks.go",
   "metrics.go",
   "metrics_linux.go",
   "metrics_other.go",

@@ -54,7 +54,7 @@ function LoginFormInner() {
         />
         <CardBody className="space-y-4">
           {!inOtpStep ? (
-            <form action={loginFormAction} className="space-y-4">
+            <form key="login-form" action={loginFormAction} className="space-y-4">
               <input type="hidden" name="next" value={nextUrl} />
 
               {loginState?.error && loginState?.message && (
@@ -88,7 +88,7 @@ function LoginFormInner() {
               </Button>
             </form>
           ) : (
-            <form action={otpFormAction} className="space-y-4">
+            <form key="otp-form" action={otpFormAction} className="space-y-4">
               <input type="hidden" name="challengeToken" value={challengeToken} />
 
               {otpState?.error && otpState?.message && (

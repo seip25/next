@@ -25,6 +25,10 @@ const { makeSeo } = await import("../core/cli/seo.js");
 const { makeUi } = await import("../core/cli/ui.js");
 const { setupAdmin } = await import("../core/cli/admin.js");
 const { makeGo } = await import("../core/cli/go.js");
+const { makeAuth } = await import("../core/cli/auth.js");
+const { makeCrud } = await import("../core/cli/crud.js");
+const { runDbBackup, runDbRestore } = await import("../core/cli/backup.js");
+const { runDoctor } = await import("../core/cli/doctor.js");
 const { Database } = await import("../core/database.js");
 
 const BOOLEAN_FLAGS = [
@@ -35,6 +39,10 @@ const BOOLEAN_FLAGS = [
   "auth",
   "no-2fa",
   "reset-2fa",
+  "better-auth",
+  "no-proxy",
+  "no-gzip",
+  "json",
   "help",
   "h",
   "start",
@@ -63,7 +71,12 @@ function showHelp() {
   console.log(colors.green("  make:seed <name>          ") + colors.gray("Crea un archivo de seed en database/seeds/"));
   console.log(colors.green("  seed [--force]            ") + colors.gray("Ejecuta los seeds pendientes (--force re-ejecuta todos)"));
   console.log(colors.green("  admin [--user --password] ") + colors.gray("Instala Panel Admin y crea usuario (2FA activo por defecto, --no-2fa)"));
-  console.log(colors.green("  make:go [init|sse|model]  ") + colors.gray("Scaffold de route.go (Next.js 16.5+: auth, SSE, métricas, modelos)"));
+  console.log(colors.green("  make:auth [--better-auth] ") + colors.gray("Scaffold de Auth completo (login, register, reset, dashboard, profile 2FA, proxy)"));
+  console.log(colors.green("  make:crud <Model> [--auth]") + colors.gray("Genera CRUD completo (actions, form, DataTable, list/new/edit) para un Modelo"));
+  console.log(colors.green("  make:go [init|sse|model]  ") + colors.gray("Scaffold de route.go (Next.js 16.5+: auth, cache, SSE, métricas, webhooks)"));
+  console.log(colors.green("  db:backup [--list --keep] ") + colors.gray("Crea respaldo comprimido de la BD con rotación"));
+  console.log(colors.green("  db:restore <file>         ") + colors.gray("Restaura un respaldo SQLite/SQL en la base de datos configurada"));
+  console.log(colors.green("  doctor [--json]           ") + colors.gray("Verifica Node, JWT_SECRET, BD, Cache/Redis, UI, proxy y permisos"));
   console.log(colors.green("  make:ecosystem            ") + colors.gray("Genera ecosystem.config.cjs para PM2 en VPS"));
   console.log(colors.green("  nginx:conf [domain]       ") + colors.gray("Genera configuración Nginx y comandos Certbot"));
   console.log(colors.green("  make:desktop              ") + colors.gray("Scaffold de Electron (Win, Mac, Linux, Portable)"));
@@ -132,6 +145,52 @@ async function run() {
         dir: customDir || undefined,
         force: Boolean(flags.force),
       });
+      break;
+    }
+    case "make:auth":
+    case "auth": {
+      await makeAuth({
+        dir: customDir || undefined,
+        force: Boolean(flags.force),
+        betterAuth: Boolean(flags["better-auth"]),
+        noProxy: Boolean(flags["no-proxy"]),
+      });
+      break;
+    }
+    case "make:crud":
+    case "crud": {
+      await makeCrud(positional[0], {
+        dir: customDir || undefined,
+        route: typeof flags.route === "string" ? flags.route : undefined,
+        force: Boolean(flags.force),
+        auth: Boolean(flags.auth),
+      });
+      break;
+    }
+    case "db:backup": {
+      await runDbBackup({
+        dir: customDir || undefined,
+        list: Boolean(flags.list),
+        gzip: !flags["no-gzip"],
+        keep: flags.keep !== undefined ? Number(flags.keep) : 10,
+        prefix: typeof flags.prefix === "string" ? flags.prefix : "backup",
+      });
+      break;
+    }
+    case "db:restore": {
+      await runDbRestore(positional[0], {
+        dir: customDir || undefined,
+      });
+      break;
+    }
+    case "doctor": {
+      const report = await runDoctor({
+        json: Boolean(flags.json),
+      });
+      if (flags.json) {
+        console.log(JSON.stringify(report, null, 2));
+      }
+      if (!report.ok) process.exitCode = 1;
       break;
     }
     case "make:ecosystem":

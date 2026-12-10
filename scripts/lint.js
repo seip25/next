@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { UI_COMPONENTS } from "../core/cli/ui.js";
 import { ADMIN_TEMPLATE_FILES } from "../core/cli/admin.js";
 import { GO_TEMPLATE_FILES } from "../core/cli/go.js";
+import { AUTH_TEMPLATE_FILES } from "../core/cli/auth.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const errors = [];
@@ -83,6 +84,12 @@ const goTplDir = path.join(ROOT, "templates", "go");
 for (const file of GO_TEMPLATE_FILES) {
   if (!fs.existsSync(path.join(goTplDir, file))) {
     errors.push(`Missing Go template file: templates/go/${file}`);
+  }
+}
+const authTplDir = path.join(ROOT, "templates", "auth");
+for (const file of AUTH_TEMPLATE_FILES) {
+  if (!fs.existsSync(path.join(authTplDir, file))) {
+    errors.push(`Missing Auth template file: templates/auth/${file}`);
   }
 }
 

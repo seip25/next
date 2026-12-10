@@ -335,7 +335,7 @@ class Mailer {
     if (!transport) {
       if (host) transport = "smtp";
       else if (apiKey) transport = "resend";
-      else transport = "memory";
+      else transport = process.env.NODE_ENV === "test" ? "memory" : "console";
     }
 
     this.config = {
@@ -443,7 +443,13 @@ class Mailer {
    * @returns {Promise<{messageId: string, accepted: string[], transport: string, raw?: string}>}
    */
   async send(msg = {}) {
-    const fullMsg = { ...msg, from: msg.from || this.config.from };
+    const resolvedFrom =
+      msg.from ||
+      this.config.from ||
+      process.env.SMTP_FROM ||
+      process.env.SMTP_USER ||
+      (this.config.transport === "console" || this.config.transport === "memory" ? "noreply@localhost" : "");
+    const fullMsg = { ...msg, from: resolvedFrom };
     const { raw, messageId, envelopeFrom, envelopeTo } = buildMimeMessage(fullMsg);
 
     if (this.config.transport === "memory") {
@@ -466,7 +472,20 @@ class Mailer {
     }
 
     if (this.config.transport === "console") {
-      console.log(`[MAILER] To: ${envelopeTo.join(", ")} | Subject: ${fullMsg.subject || "(no subject)"} | ID: ${messageId}`);
+      const bodyPreview =
+        fullMsg.text ||
+        (fullMsg.html ? String(fullMsg.html).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim() : "");
+      console.log(
+        [
+          "────────────────── [SEIP MAILER DEV] ──────────────────",
+          `From:    ${fullMsg.from}`,
+          `To:      ${envelopeTo.join(", ")}`,
+          `Subject: ${fullMsg.subject || "(no subject)"}`,
+          `ID:      ${messageId}`,
+          ...(bodyPreview ? ["Body:", bodyPreview] : []),
+          "───────────────────────────────────────────────────────",
+        ].join("\n")
+      );
       return { messageId, accepted: envelopeTo, transport: "console" };
     }
 

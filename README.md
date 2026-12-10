@@ -23,10 +23,21 @@ npm install @seip/nextjs
 | [`TableQuery`](#-tablequery-listados-con-búsqueda-filtros-y-orden) | Búsqueda, filtros, orden y paginación del lado del servidor sin SQL injection | `@seip/nextjs/table` |
 | [UI (`make:ui`)](#-ui-componentes-con-tailwind-v4) | Componentes Tailwind v4 copiados a `src/ui`: DataTable, Toast, Modal, Combobox, CommandPalette… | CLI |
 | [`Metrics`](#-métricas-del-servidor) | Telemetría real de CPU, RAM, disco, proceso Node y latencia de BD | `@seip/nextjs/metrics` |
-| [Panel Admin (`admin`)](#-panel-de-administración-cli--roles--datatable) | Panel listo para usar con 2FA, roles, métricas y visor de modelos solo lectura | `@seip/nextjs/admin` + CLI |
-| [Go Routes (`make:go`)](#-go-route-handlers-routego-en-nextjs-165) | Auth compatible, hub SSE, métricas en vivo y lectura rápida en `route.go` | CLI |
+| [Panel Admin (`admin`)](#-panel-de-administración-cli--roles--datatable) | Panel listo para usar con 2FA, roles, métricas, caché y visor de logs (`/admin/logs`) | `@seip/nextjs/admin` + CLI |
+| [Auth Templates (`make:auth`)](#-auth-templates-better-auth-y-mailer-en-desarrollo) | Páginas completas (login, register, reset, dashboard, profile 2FA), `proxy.js/ts` y puente `better-auth` | CLI |
+| [`Cache`](#-caché-con-prefijo-redis-y-use-cache) | Tags y claves con prefijo (`CACHE_PREFIX`/`APP_NAME`), `use cache`, memoria LRU y cliente Redis nativo (`REDIS_URL`) | `@seip/nextjs/cache` |
+| [`Logger`](#-logger-estructurado-y-visor-en-admin) | Logs por carpeta diaria (`logs/YYYY-MM-DD/*.log`), redacción de secretos y registro automático de errores 500 | `@seip/nextjs/logger` |
+| [`Security`](#-seguridad-headers-y-csp) | Headers OWASP, CSP nonce y verificación CSRF `Origin` para Next.js | `@seip/nextjs/security` |
+| [`Webhooks` y `ApiKey`](#-webhooks-y-api-keys) | Firma/verificación HMAC (`t=...,v1=...` y `sha256=...`) con reintentos + gestión de API Keys por scope | `@seip/nextjs/webhooks` |
+| [`Queue`](#-cola-de-trabajos-queue) | Cola persistente en BD con reintentos, backoff exponencial y worker | `@seip/nextjs/queue` |
+| [`I18n`](#-i18n-multilenguaje) | Diccionarios JSON, pluralización, interpolación y detección de `Accept-Language` | `@seip/nextjs/i18n` |
+| [`Sse`](#-sse-en-nodejs) | Streams `text/event-stream` y hub pub/sub en Node para Route Handlers | `@seip/nextjs/sse` |
+| [`Health`](#-health-checks) | Endpoint `/api/health` y diagnóstico de BD, Caché/Redis y sistema | `@seip/nextjs/health` |
+| [`Backup`](#-backups-de-base-de-datos) | Respaldos comprimidos (`VACUUM INTO`, `pg_dump`, `mysqldump`), restauración y rotación | `@seip/nextjs/backup` + CLI |
+| [CRUD Generator (`make:crud`)](#-generador-de-crud-makecrud) | Genera Server Actions, formulario validado, `<DataTable>` y rutas list/new/edit para cualquier Modelo | CLI |
+| [Go Routes (`make:go`)](#-go-route-handlers-routego-en-nextjs-165) | Auth compatible, caché prefijado, webhooks HMAC, hub SSE, métricas en vivo y modelos en `route.go` | CLI |
 | [`Cron`](#-cron-tareas-programadas) | Scheduler 5 campos + presets sin dependencias y seguro ante HMR | `@seip/nextjs/cron` |
-| [`Mailer`](#-mailer-smtp-y-resend) | SMTP nativo (`node:net`/`node:tls`), Resend HTTP y transportes `memory`/`console` | `@seip/nextjs/mailer` |
+| [`Mailer`](#-mailer-smtp-y-resend) | SMTP nativo (`node:net`/`node:tls`), Resend HTTP y fallback automático a consola en desarrollo | `@seip/nextjs/mailer` |
 | [`IA`](#-ia-con-anti-fuga-de-tokens) | DeepSeek, OpenAI, Claude y Gemini con caché TTL y cuotas | `@seip/nextjs/ia` |
 | [`Seo`](#-seo-sitemap-y-robots) | `sitemap.xml` y `robots.txt` que excluyen rutas privadas | `@seip/nextjs/seo` |
 | [`WebSocketManager`](#-websocket) | Servidor WebSocket con salas y auth (worker de PM2) | `@seip/nextjs/ws` |
@@ -45,17 +56,28 @@ npm install @seip/nextjs
 - [Modelos (ORM)](#-modelos-orm)
 - [Migraciones y seeds](#-migraciones-y-seeds)
 - [Autenticación](#-autenticación)
+- [Auth Templates, better-auth y Mailer en desarrollo](#-auth-templates-better-auth-y-mailer-en-desarrollo)
 - [2FA / OTP](#-2fa--otp-totp-códigos-de-recuperación-y-email)
+- [Caché con prefijo, Redis y use cache](#-caché-con-prefijo-redis-y-use-cache)
+- [Logger estructurado y visor en Admin](#-logger-estructurado-y-visor-en-admin)
 - [Server Actions y Route Handlers](#-server-actions-y-route-handlers)
 - [Hash de contraseñas](#-hash-de-contraseñas)
 - [Rate limit](#-rate-limit)
+- [Seguridad, headers y CSP](#-seguridad-headers-y-csp)
+- [Webhooks y API Keys](#-webhooks-y-api-keys)
 - [Validación](#-validación)
 - [Subida de archivos](#-subida-de-archivos)
 - [TableQuery](#-tablequery-listados-con-búsqueda-filtros-y-orden)
 - [UI: componentes con Tailwind v4](#-ui-componentes-con-tailwind-v4)
 - [Métricas del servidor](#-métricas-del-servidor)
 - [Panel de Administración](#-panel-de-administración-cli--roles--datatable)
+- [Generador de CRUD (make:crud)](#-generador-de-crud-makecrud)
 - [Go Route Handlers (route.go)](#-go-route-handlers-routego-en-nextjs-165)
+- [Cola de trabajos (Queue)](#-cola-de-trabajos-queue)
+- [I18n multilenguaje](#-i18n-multilenguaje)
+- [SSE en Node.js](#-sse-en-nodejs)
+- [Health Checks](#-health-checks)
+- [Backups de base de datos](#-backups-de-base-de-datos)
 - [IA](#-ia-con-anti-fuga-de-tokens)
 - [SEO](#-seo-sitemap-y-robots)
 - [WebSocket](#-websocket)
@@ -66,6 +88,7 @@ npm install @seip/nextjs
 - [Despliegue en VPS](#-despliegue-en-vps-pm2--nginx)
 - [Aplicación de escritorio](#-aplicación-de-escritorio-electron)
 - [Next.js 16: compatibilidad y solución de problemas](#-nextjs-16-compatibilidad-y-solución-de-problemas)
+- [Novedades 0.2.0](#-novedades-020)
 - [Novedades 0.1.0](#-novedades-010)
 - [Novedades 0.0.6](#-novedades-006)
 - [Novedades 0.0.5](#-novedades-005)
@@ -1879,6 +1902,234 @@ await mailer.send({
 
 ---
 
+## 🗄️ Caché con prefijo, Redis y `use cache`
+
+Evita colisiones entre apps en un mismo servidor o Redis compartido usando un prefijo automático por aplicación.
+
+Orden de resolución de prefijo: `Cache.setPrefix(...)` → `CACHE_PREFIX` → `APP_NAME` → `name` de `package.json` → `"seip"`.
+
+```javascript
+import { Cache } from "@seip/nextjs/cache";
+
+// 1. Etiquetas y claves con prefijo (ej: "mi-app:products:1")
+Cache.prefix();                 // "mi-app"
+Cache.tag("products");          // "mi-app:products"
+Cache.key("products", 1);       // "mi-app:products:1"
+
+// 2. Compatible con Next.js "use cache"
+export async function getCatalog() {
+  "use cache";
+  await Cache.applyTags("products");
+  return Product.all();
+}
+
+// Invalida memoria/Redis + Next.js cacheTag ("revalidateTag" / "updateTag")
+await Cache.revalidate([Product, "catalog"]);
+await Cache.update("products");
+
+// 3. Caché en memoria LRU (globalThis) o Redis nativo (si defines REDIS_URL)
+const stats = await Cache.remember("home:featured", 300, async () => Product.all({ limit: 6 }), {
+  tags: ["products"],
+});
+await Cache.invalidateTag("products");
+await Cache.clear(); // En Redis usa SCAN MATCH <prefix>:* (nunca borra otras apps)
+```
+
+- `Model.getCacheTag(id?)` y `Model.invalidateCache(id?)` usan `Cache.tag` automáticamente (`"mi-app:model:products"` / `"mi-app:model:products:42"`).
+- `safeAction({ revalidateTags: [Product, "dashboard"] })` pasa los tags por `Cache.revalidate()`.
+- Si defines `REDIS_URL=redis://...` (o `rediss://...`), `Cache` usa un cliente RESP2 nativo sin dependencias externas.
+- En rutas Go (`make:go`), `internal/seip/cache.go` incluye `seip.CachePrefix()`, `seip.CacheTag(...)`, `seip.CacheKey(...)` y `seip.ModelTag(...)` con exactamente la misma convención.
+
+---
+
+## 📋 Logger estructurado y visor en Admin
+
+Registro diario estilo Lila organizado por fecha (`<logDir>/YYYY-MM-DD/<type>.log`) en formato JSONL con redacción automática de secretos (`password`, `token`, `secret`, `authorization`, `otp`, query params `?token=...&code=...`).
+
+```javascript
+import { Logger } from "@seip/nextjs/logger";
+
+await Logger.info("Usuario autenticado", { userId: 7, type: "auth" });
+await Logger.warn("Uso alto de memoria", { rssMb: 512 });
+await Logger.error(err, { route: "/api/orders", url: "/api/orders?token=secret123" });
+await Logger.audit("order.approved", { orderId: 104 });
+await Logger.request(request, { status: 200, durationMs: 14 });
+
+// Lectura y limpieza programática
+const { dates, files, entries } = await Logger.listLogs({ level: "error", limit: 100 });
+await Logger.clearLogs({ date: "2026-12-10", type: "error" });
+```
+
+- `safeAction` y `apiHandler` registran automáticamente los errores 500 en `logs/YYYY-MM-DD/error.log` (desactívalo por ruta con `logErrors: false`).
+- El Panel Admin incluye **`/admin/logs`** (`/api/admin/logs`) para filtrar por fecha, tipo, nivel y búsqueda, inspeccionar stack traces y limpiar logs, además de estadísticas y botón **"Limpiar caché"** en **`/admin`** (`/api/admin/cache`).
+
+---
+
+## 🔐 Auth Templates, `better-auth` y Mailer en desarrollo
+
+Genera todo el flujo de autenticación de usuarios finales con un comando:
+
+```bash
+npx seip make:auth
+# Opcional con puente better-auth:
+npx seip make:auth --better-auth
+```
+
+Crea (auto-detectando `src/` o raíz, JS o TypeScript):
+- Modelo `models/user.js` (con campos 2FA TOTP y tokens de recuperación) y tabla `users`.
+- `actions/auth.js` (`register`, `login`, `verifyLoginOtp`, `forgotPassword`, `resetPassword`, `updateProfile`, `changePassword`, `beginTwoFactorSetup`, `confirmTwoFactorSetup`, `disableTwoFactor`, `logout`).
+- Páginas listas en `/login`, `/register`, `/forgot-password`, `/reset-password`, `/dashboard` y `/profile` (incluyendo QR SVG TOTP y códigos de recuperación).
+- `proxy.js` (o `proxy.ts` si existe `tsconfig.json`) configurado con `Auth.handleProxy`.
+
+**Mailer en desarrollo:** Si no tienes configurado `SMTP_HOST` ni `RESEND_API_KEY` (fuera de `NODE_ENV=test`), `new Mailer()` usa automáticamente el transporte `"console"` e imprime en la terminal el destinatario, asunto y enlace de recuperación / código OTP.
+
+**Puente `better-auth`:** Si tu app usa `better-auth`, conecta su sesión sin perder `Auth.user()`, `safeAction`, `apiHandler` ni `handleProxy()`:
+
+```javascript
+import { Auth } from "@seip/nextjs/auth";
+import { auth } from "@/lib/auth"; // tu instancia betterAuth(...)
+
+Auth.useAdapter(Auth.fromBetterAuth(auth), { mode: "primary" });
+```
+
+---
+
+## 🛡️ Seguridad, headers y CSP
+
+```javascript
+import { Security } from "@seip/nextjs/security";
+
+// next.config.mjs
+export default {
+  async headers() {
+    return [{ source: "/(.*)", headers: Security.toNextHeaders({ hsts: true }) }];
+  },
+};
+
+// En Route Handlers o proxy.js:
+const nonce = Security.generateNonce();
+const check = Security.verifyOrigin(request); // CSRF protection por Origin/Referer
+if (!check.ok) return new Response("Forbidden", { status: 403 });
+Security.applyHeaders(response, { nonce });
+```
+
+---
+
+## 🔔 Webhooks y API Keys
+
+```javascript
+import { Webhooks, ApiKey } from "@seip/nextjs/webhooks";
+
+// Enviar webhook firmado con HMAC-SHA256 (t=<unix>,v1=<hex>) y reintentos exponenciales
+await Webhooks.send("https://cliente.com/webhook", { orderId: 99 }, {
+  secret: process.env.WEBHOOK_SECRET,
+  event: "order.paid",
+  retries: 3,
+});
+
+// Verificar firma entrante (soporta "t=...,v1=..." y "sha256=..." en tiempo constante)
+const result = Webhooks.verify(rawBody, request, process.env.WEBHOOK_SECRET, {
+  toleranceSeconds: 300,
+});
+
+// API Keys para tus clientes (solo guarda prefix y hash SHA-256)
+const created = ApiKey.generate({ prefix: "seip_live" });
+const token = ApiKey.extract(request);
+const ok = ApiKey.verify(token, stored.hash);
+const allowed = ApiKey.hasScope(stored, "orders:write");
+```
+
+En Go (`make:go`), `internal/seip/webhooks.go` provee `seip.SignWebhook`, `seip.VerifyWebhookSignature` y `seip.VerifyWebhookRequest` compatibles.
+
+---
+
+## 🗂️ Generador de CRUD (`make:crud`)
+
+```bash
+npx seip make:crud Product [--auth] [--route=productos] [--force]
+```
+
+Inspecciona el esquema del modelo y genera Server Actions (`safeAction` con `Model.validator` y revalidación de caché), formulario validado (`form.jsx`), tabla responsiva `<DataTable exportable={false} />` (`table.jsx`) y rutas `/products`, `/products/new` y `/products/[id]/edit`.
+
+---
+
+## ⚙️ Cola de trabajos (`Queue`)
+
+```javascript
+import { Queue } from "@seip/nextjs/queue";
+
+Queue.define("send-welcome", async (payload) => {
+  await Mailer.send({ to: payload.email, subject: "Hola", text: "Bienvenido" });
+});
+
+await Queue.enqueue("send-welcome", { email: "ana@ejemplo.com" }, {
+  delaySeconds: 10,
+  maxAttempts: 5,
+});
+
+Queue.start({ intervalMs: 2000, concurrency: 5 });
+```
+
+Usa la tabla `_seip_jobs` en SQLite, PostgreSQL o MySQL, soporta backoff exponencial ante errores, inspección con `Queue.stats()` / `Queue.list()` y reintento manual con `Queue.retry(id)`.
+
+---
+
+## 🌐 I18n multilenguaje
+
+```javascript
+import { I18n } from "@seip/nextjs/i18n";
+
+I18n.loadDir("locales"); // es.json, en.json...
+const locale = I18n.detectLocale(request, ["es", "en"], "es");
+I18n.t("cart.items", { count: 3, user: "Ana" }, locale);
+```
+
+---
+
+## 📡 SSE en Node.js
+
+```javascript
+// src/app/api/events/route.js
+import { Sse } from "@seip/nextjs/sse";
+
+export async function GET(request) {
+  return Sse.channelResponse("orders", request, {
+    heartbeatMs: 15000,
+    initialEvent: { event: "connected", data: { ok: true } },
+  });
+}
+
+// Publica eventos desde cualquier Server Action o webhook:
+Sse.publish("orders", "order.created", { id: 101 });
+```
+
+---
+
+## 💚 Health Checks
+
+```javascript
+// src/app/api/health/route.js
+import { Health } from "@seip/nextjs/health";
+
+export const dynamic = "force-dynamic";
+export const GET = Health.handler({ includeSystem: true });
+```
+
+Verifica conexión a BD, latencia de Caché/Redis y cheques personalizados devolviendo HTTP `200` (`ok`/`degraded`) o `503` (`error`).
+
+---
+
+## 💾 Backups de base de datos
+
+```bash
+npx seip db:backup [--keep=10] [--no-gzip] [--list]
+npx seip db:restore database/backups/backup-2026-12-10.sqlite.gz
+```
+
+En SQLite ejecuta snapshots atómicos con `VACUUM INTO` y compresión gzip (`database/backups/*.sqlite.gz`); en PostgreSQL/MySQL utiliza `pg_dump`/`mysqldump` con rotación automática.
+
+---
+
 ## ⚙️ Config y modo desktop
 
 ```javascript
@@ -1901,22 +2152,27 @@ se copia la plantilla empaquetada.
 `npx seip <comando>` (también `npx seip-next` o `npx @seip/nextjs`).
 
 ```bash
-# Modelos y migraciones
+# Modelos, CRUD y migraciones
 npx seip make:model User [--dir=src/models]
+npx seip make:crud Product [--auth] [--route=products] [--force]
 npx seip make:migration [nombre] [--yes]
 npx seip migrate
 npx seip migrate:status
 npx seip migrate:rollback
 
-# Seeds
+# Seeds y Backups
 npx seip make:seed users
 npx seip seed [--force]
+npx seip db:backup [--list] [--keep=10] [--no-gzip]
+npx seip db:restore <archivo>
 
-# Panel Admin (2FA activo por defecto)
+# Autenticación y Panel Admin
+npx seip make:auth [--better-auth] [--no-proxy] [--force]
 npx seip admin --user "admin@example.com" --password "password123"
 npx seip admin --user "admin@example.com" --reset-2fa
 
-# Go Route Handlers (Next.js 16.5+ route.go)
+# Diagnóstico y Go Route Handlers (Next.js 16.5+ route.go)
+npx seip doctor [--json]
 npx seip make:go [init | sse <ruta> | model <Modelo>]
 
 # UI
@@ -2045,6 +2301,16 @@ Notas para Next 16:
   `TableQuery.parse`.
 - `revalidateTag(tag, "max")` se usa internamente (perfil requerido en Next 16).
 - Turbopack es el bundler por defecto en `dev` y `build`: el paquete compila sin configuración.
+
+---
+
+## 🆕 Novedades 0.2.0
+
+**Nuevo**
+- `@seip/nextjs/cache`: sistema de caché con prefijo por aplicación (`CACHE_PREFIX` / `APP_NAME` / `package.json`), helpers `applyTags` / `revalidate` / `update` para Next.js `"use cache"`, store en memoria LRU, cliente Redis RESP2 nativo sin dependencias (`REDIS_URL` + `SCAN` por prefijo) e integración directa en `Model.getCacheTag(id?)`, `safeAction` y `internal/seip/cache.go`.
+- `@seip/nextjs/logger` + Admin Logs/Cache: logger diario por carpetas `<logDir>/YYYY-MM-DD/<type>.log` con redacción automática de secretos y queries sensibles; registro automático de errores 500 en `safeAction`/`apiHandler`; visor `/admin/logs`, endpoints `/api/admin/logs` y `/api/admin/cache`, y control "Limpiar caché" en `/admin`.
+- `npx seip make:auth`: scaffold completo de autenticación de usuario (`/login`, `/register`, `/forgot-password`, `/reset-password`, `/dashboard`, `/profile` con activación de 2FA por QR SVG), modelo `User`, `proxy.js`/`proxy.ts`, puente `better-auth` (`Auth.useAdapter` + `Auth.fromBetterAuth`) y fallback automático de `Mailer` a `"console"` en desarrollo.
+- Toolkit Web & CLIs: `@seip/nextjs/security`, `@seip/nextjs/webhooks` (`Webhooks` + `ApiKey` + `internal/seip/webhooks.go`), `@seip/nextjs/queue`, `@seip/nextjs/i18n`, `@seip/nextjs/sse`, `@seip/nextjs/health`, `@seip/nextjs/backup`, `npx seip make:crud`, `npx seip db:backup` / `db:restore` y `npx seip doctor`.
 
 ---
 
