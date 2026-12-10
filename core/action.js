@@ -71,25 +71,51 @@ async function runRevalidations(paths, tags) {
   }
 }
 
+let actionSeq = 0;
+let apiSeq = 0;
+
 function buildCorsHeaders(corsOption, request) {
   if (!corsOption) return {};
   const cfg = corsOption === true ? {} : corsOption;
   const reqOrigin = request?.headers?.get?.("origin") || "";
-  let allowOrigin = "*";
+  let allowOrigin = "";
+  let varyOrigin = false;
+
   if (typeof cfg.origin === "string") {
-    allowOrigin = cfg.origin;
+    if (cfg.origin === "*" && cfg.credentials) {
+      if (reqOrigin) {
+        allowOrigin = reqOrigin;
+        varyOrigin = true;
+      }
+    } else {
+      allowOrigin = cfg.origin;
+    }
   } else if (Array.isArray(cfg.origin)) {
-    allowOrigin = cfg.origin.includes(reqOrigin) ? reqOrigin : cfg.origin[0] || "";
+    varyOrigin = true;
+    if (reqOrigin && cfg.origin.includes(reqOrigin)) {
+      allowOrigin = reqOrigin;
+    }
+  } else if (cfg.credentials) {
+    if (reqOrigin) {
+      allowOrigin = reqOrigin;
+      varyOrigin = true;
+    }
+  } else {
+    allowOrigin = "*";
   }
+
   const headers = {};
   if (allowOrigin) headers["Access-Control-Allow-Origin"] = allowOrigin;
+  if (varyOrigin) headers["Vary"] = "Origin";
   headers["Access-Control-Allow-Methods"] = Array.isArray(cfg.methods)
     ? cfg.methods.join(", ")
     : cfg.methods || "GET, POST, PUT, PATCH, DELETE, OPTIONS";
   headers["Access-Control-Allow-Headers"] = Array.isArray(cfg.headers)
     ? cfg.headers.join(", ")
     : cfg.headers || "Content-Type, Authorization";
-  if (cfg.credentials) headers["Access-Control-Allow-Credentials"] = "true";
+  if (cfg.credentials && allowOrigin && allowOrigin !== "*") {
+    headers["Access-Control-Allow-Credentials"] = "true";
+  }
   return headers;
 }
 
@@ -133,6 +159,7 @@ function safeAction(optionsOrHandler, maybeHandler) {
 
   const validator = toValidator(schema, lang);
   const needsAuth = Boolean(auth || roles || permission);
+  const defaultRatePrefix = `action:${++actionSeq}`;
 
   return async function wrappedAction(...args) {
     const prevState = args.length >= 2 ? args[0] : null;
@@ -150,7 +177,7 @@ function safeAction(optionsOrHandler, maybeHandler) {
           {
             max: rateLimit.max ?? 10,
             windowMs: rateLimit.windowMs ?? 60 * 1000,
-            prefix: rateLimit.prefix || "action",
+            prefix: rateLimit.prefix || defaultRatePrefix,
             keyGenerator: () => key,
           }
         );
@@ -307,6 +334,7 @@ function apiHandler(optionsOrHandler, maybeHandler) {
   const bodyValidator = toValidator(schema, lang);
   const queryValidator = toValidator(querySchema, lang);
   const needsAuth = Boolean(auth || roles || permission);
+  const defaultRatePrefix = `api:${++apiSeq}`;
 
   return async function wrappedRouteHandler(request, context = {}) {
     const corsHeaders = buildCorsHeaders(cors, request);
@@ -336,7 +364,7 @@ function apiHandler(optionsOrHandler, maybeHandler) {
         const rl = RateLimit.check(request, {
           max: rateLimit.max ?? 60,
           windowMs: rateLimit.windowMs ?? 60 * 1000,
-          prefix: rateLimit.prefix || "api",
+          prefix: rateLimit.prefix || defaultRatePrefix,
           keyGenerator: () => key,
         });
         const retryAfter = Math.max(1, Math.ceil((rl.resetTime - Date.now()) / 1000));

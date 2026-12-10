@@ -1,0 +1,260 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { Badge, Button, Card, CardBody, CardHeader, StatCard, cn } from "{{UI_IMPORT}}";
+
+function formatBytes(bytes) {
+  if (bytes === null || bytes === undefined || !Number.isFinite(Number(bytes))) return "n/a";
+  const num = Number(bytes);
+  if (num <= 0) return "0 B";
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  const exp = Math.min(units.length - 1, Math.floor(Math.log(num) / Math.log(1024)));
+  const scaled = num / 1024 ** exp;
+  return `${exp === 0 ? Math.round(scaled) : scaled.toFixed(1)} ${units[exp]}`;
+}
+
+function formatUptime(sec) {
+  if (sec === null || sec === undefined || !Number.isFinite(Number(sec))) return "n/a";
+  const s = Math.max(0, Math.floor(Number(sec)));
+  const d = Math.floor(s / 86400);
+  const h = Math.floor((s % 86400) / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  if (d > 0) return `${d}d ${h}h`;
+  if (h > 0) return `${h}h ${m}m`;
+  if (m > 0) return `${m}m ${s % 60}s`;
+  return `${s}s`;
+}
+
+function meterTone(pct) {
+  if (pct == null) return "bg-muted/30";
+  if (pct >= 90) return "bg-danger";
+  if (pct >= 75) return "bg-warning";
+  return "bg-primary";
+}
+
+function MeterRow({ label, percent, detail }) {
+  const pct = percent == null ? null : Math.max(0, Math.min(100, Number(percent)));
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between text-xs">
+        <span className="font-medium text-fg">{label}</span>
+        <span className="tabular-nums text-muted">{detail}</span>
+      </div>
+      <div className="h-2 w-full overflow-hidden rounded-full bg-surface-2">
+        <div
+          className={cn("h-full rounded-full transition-all duration-300", meterTone(pct))}
+          style={{ width: `${pct ?? 0}%` }}
+        />
+      </div>
+    </div>
+  );
+}
+
+export function MetricsDashboard({
+  initialMetrics,
+  streamEndpoint = null,
+  pollEndpoint = "/api/admin/metrics",
+}) {
+  const [metrics, setMetrics] = useState(initialMetrics);
+  const [mode, setMode] = useState("poll"); // "sse" | "poll" | "paused"
+  const [paused, setPaused] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const fetchOnce = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      const res = await fetch(pollEndpoint, { cache: "no-store" });
+      if (res.ok) {
+        const data = await res.json();
+        setMetrics(data);
+      }
+    } catch {
+      // Keep last known metrics on transient network errors
+    } finally {
+      setRefreshing(false);
+    }
+  }, [pollEndpoint]);
+
+  useEffect(() => {
+    if (paused) {
+      setMode("paused");
+      return;
+    }
+
+    let timer = null;
+    let es = null;
+    let cancelled = false;
+
+    const startPolling = () => {
+      if (cancelled || timer) return;
+      setMode("poll");
+      timer = setInterval(fetchOnce, 5000);
+    };
+
+    if (typeof EventSource !== "undefined" && streamEndpoint) {
+      try {
+        es = new EventSource(streamEndpoint);
+        es.addEventListener("metrics", (ev) => {
+          if (cancelled) return;
+          try {
+            const next = JSON.parse(ev.data);
+            setMode("sse");
+            setMetrics((prev) => ({
+              ...prev,
+              ...next,
+              // Preserve DB summary from Node if Go stream omits it
+              database: next.database ?? prev?.database,
+            }));
+          } catch {
+            // Ignore malformed frame
+          }
+        });
+        es.onerror = () => {
+          if (es) {
+            es.close();
+            es = null;
+          }
+          startPolling();
+        };
+      } catch {
+        startPolling();
+      }
+    } else {
+      startPolling();
+    }
+
+    return () => {
+      cancelled = true;
+      if (es) es.close();
+      if (timer) clearInterval(timer);
+    };
+  }, [paused, streamEndpoint, fetchOnce]);
+
+  const cpu = metrics?.cpu || {};
+  const mem = metrics?.memory || {};
+  const disk = metrics?.disk || null;
+  const proc = metrics?.process || {};
+  const host = metrics?.host || {};
+  const db = metrics?.database || null;
+
+  const cpuValue = cpu.usagePercent != null ? `${cpu.usagePercent}%` : "n/a";
+  const ramValue = mem.usedPercent != null ? `${mem.usedPercent}%` : "n/a";
+  const diskValue = disk?.usedPercent != null ? `${disk.usedPercent}%` : "n/a";
+  const procRss = proc?.memory?.rss;
+  const runtimeLabel = proc.runtime === "go" ? `Go ${proc.goVersion || ""}` : `Node ${proc.nodeVersion || ""}`;
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <Badge tone={mode === "sse" ? "success" : mode === "paused" ? "neutral" : "info"} dot>
+            {mode === "sse" ? "SSE en vivo (Go)" : mode === "paused" ? "Pausado" : "Polling 5s (Node)"}
+          </Badge>
+          {metrics?.timestamp && (
+            <span className="text-xs tabular-nums text-muted">
+              Actualizado: {new Date(metrics.timestamp).toLocaleTimeString()}
+            </span>
+          )}
+        </div>
+        <div className="flex items-center gap-2">
+          <Button variant="outline" size="xs" onClick={() => setPaused((p) => !p)}>
+            {paused ? "Reanudar" : "Pausar"}
+          </Button>
+          <Button variant="secondary" size="xs" loading={refreshing} onClick={fetchOnce}>
+            Actualizar
+          </Button>
+        </div>
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <StatCard
+          label="CPU del servidor"
+          value={cpuValue}
+          delta={`${cpu.cores || 0} núcleos · load ${(cpu.loadAvg || []).join(" / ") || "n/a"}`}
+        />
+        <StatCard
+          label="Memoria RAM"
+          value={ramValue}
+          delta={`${formatBytes(mem.used)} / ${formatBytes(mem.total)}`}
+        />
+        <StatCard
+          label="Disco"
+          value={diskValue}
+          delta={disk ? `${formatBytes(disk.used)} / ${formatBytes(disk.total)}` : "No disponible"}
+        />
+        <StatCard
+          label="Proceso"
+          value={runtimeLabel.trim() || "n/a"}
+          delta={`RSS ${formatBytes(procRss)} · activo ${formatUptime(proc.uptimeSeconds)}`}
+        />
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-3">
+        <Card className="lg:col-span-2">
+          <CardHeader title="Uso de recursos" description="Telemetría real del sistema donde corre la aplicación" />
+          <CardBody className="space-y-4">
+            <MeterRow
+              label="CPU"
+              percent={cpu.usagePercent}
+              detail={cpu.usagePercent != null ? `${cpu.usagePercent}% (${cpu.cores} cores)` : "n/a"}
+            />
+            <MeterRow
+              label="RAM del sistema"
+              percent={mem.usedPercent}
+              detail={`${formatBytes(mem.used)} usadas · ${formatBytes(mem.free)} libres`}
+            />
+            <MeterRow
+              label="Almacenamiento en disco"
+              percent={disk?.usedPercent ?? null}
+              detail={disk ? `${formatBytes(disk.used)} usadas · ${formatBytes(disk.available)} disponibles` : "n/a"}
+            />
+          </CardBody>
+        </Card>
+
+        <Card>
+          <CardHeader title="Entorno y base de datos" />
+          <CardBody className="space-y-2.5 text-sm">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-muted">Host</span>
+              <span className="truncate font-mono text-xs">{host.hostname || "n/a"}</span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-muted">Sistema</span>
+              <span className="font-mono text-xs">{host.platform || proc.platform || "n/a"} / {proc.arch || "n/a"}</span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-muted">Uptime host</span>
+              <span className="tabular-nums">{formatUptime(host.uptimeSeconds)}</span>
+            </div>
+            {proc?.memory?.heapUsed != null && (
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-muted">{proc.runtime === "go" ? "Heap Go" : "Heap JS"}</span>
+                <span className="tabular-nums text-xs">
+                  {formatBytes(proc.memory.heapUsed)} / {formatBytes(proc.memory.heapTotal)}
+                </span>
+              </div>
+            )}
+            {db && (
+              <div className="mt-2 space-y-2 border-t border-border pt-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-muted">Base de datos ({db.type})</span>
+                  <Badge tone={db.connected ? "success" : "danger"} dot>
+                    {db.connected ? `${db.latencyMs ?? 0} ms` : "Sin conexión"}
+                  </Badge>
+                </div>
+                {db.sizeBytes != null && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-muted">Tamaño SQLite</span>
+                    <span className="tabular-nums text-xs">{formatBytes(db.sizeBytes)}</span>
+                  </div>
+                )}
+              </div>
+            )}
+          </CardBody>
+        </Card>
+      </div>
+    </div>
+  );
+}
+
+export default MetricsDashboard;

@@ -13,7 +13,8 @@ npm install @seip/nextjs
 | [`Database`](#-base-de-datos) | SQLite (nativo), PostgreSQL y MySQL con singleton, transacciones y paginación | `@seip/nextjs/database` |
 | [`Model`](#-modelos-orm) | ORM liviano: esquema, CRUD, relaciones, soft delete, hash automático y revalidación de caché | `@seip/nextjs/model` |
 | [Migraciones y seeds](#-migraciones-y-seeds) | Diff automático de modelos contra la BD, `up`/`down`, lotes y seeds | CLI |
-| [`Auth`](#-autenticación) | Sesiones cifradas (AES-256-GCM + HMAC), RBAC, `safeRedirect` y guard para `proxy.js` | `@seip/nextjs/auth` |
+| [`Auth`](#-autenticación) | Sesiones cifradas (AES-256-GCM + HMAC), RBAC, challenges 2FA y guard para `proxy.js` | `@seip/nextjs/auth` |
+| [`Otp`](#-2fa--otp-totp-códigos-de-recuperación-y-email) | 2FA con TOTP (RFC 6238), QR SVG/terminal sin dependencias, recovery codes y Email OTP | `@seip/nextjs/otp` |
 | [`Action`](#-server-actions-y-route-handlers) | `safeAction` (Server Actions), `apiHandler` (Route Handlers) y `HttpError` | `@seip/nextjs/action` |
 | [`Hash`](#-hash-de-contraseñas) | `scrypt` nativo (con soporte para hashes `bcrypt` existentes) | `@seip/nextjs/hash` |
 | [`RateLimit`](#-rate-limit) | Límite de requests por IP real (detrás de nginx) | `@seip/nextjs/ratelimit` |
@@ -21,6 +22,9 @@ npm install @seip/nextjs
 | [`Upload`](#-subida-de-archivos) | Subida segura, magic bytes, `delete()`, ETag `304` y `Range` `206` | `@seip/nextjs/upload` |
 | [`TableQuery`](#-tablequery-listados-con-búsqueda-filtros-y-orden) | Búsqueda, filtros, orden y paginación del lado del servidor sin SQL injection | `@seip/nextjs/table` |
 | [UI (`make:ui`)](#-ui-componentes-con-tailwind-v4) | Componentes Tailwind v4 copiados a `src/ui`: DataTable, Toast, Modal, Combobox, CommandPalette… | CLI |
+| [`Metrics`](#-métricas-del-servidor) | Telemetría real de CPU, RAM, disco, proceso Node y latencia de BD | `@seip/nextjs/metrics` |
+| [Panel Admin (`admin`)](#-panel-de-administración-cli--roles--datatable) | Panel listo para usar con 2FA, roles, métricas y visor de modelos solo lectura | `@seip/nextjs/admin` + CLI |
+| [Go Routes (`make:go`)](#-go-route-handlers-routego-en-nextjs-165) | Auth compatible, hub SSE, métricas en vivo y lectura rápida en `route.go` | CLI |
 | [`Cron`](#-cron-tareas-programadas) | Scheduler 5 campos + presets sin dependencias y seguro ante HMR | `@seip/nextjs/cron` |
 | [`Mailer`](#-mailer-smtp-y-resend) | SMTP nativo (`node:net`/`node:tls`), Resend HTTP y transportes `memory`/`console` | `@seip/nextjs/mailer` |
 | [`IA`](#-ia-con-anti-fuga-de-tokens) | DeepSeek, OpenAI, Claude y Gemini con caché TTL y cuotas | `@seip/nextjs/ia` |
@@ -41,6 +45,7 @@ npm install @seip/nextjs
 - [Modelos (ORM)](#-modelos-orm)
 - [Migraciones y seeds](#-migraciones-y-seeds)
 - [Autenticación](#-autenticación)
+- [2FA / OTP](#-2fa--otp-totp-códigos-de-recuperación-y-email)
 - [Server Actions y Route Handlers](#-server-actions-y-route-handlers)
 - [Hash de contraseñas](#-hash-de-contraseñas)
 - [Rate limit](#-rate-limit)
@@ -48,6 +53,9 @@ npm install @seip/nextjs
 - [Subida de archivos](#-subida-de-archivos)
 - [TableQuery](#-tablequery-listados-con-búsqueda-filtros-y-orden)
 - [UI: componentes con Tailwind v4](#-ui-componentes-con-tailwind-v4)
+- [Métricas del servidor](#-métricas-del-servidor)
+- [Panel de Administración](#-panel-de-administración-cli--roles--datatable)
+- [Go Route Handlers (route.go)](#-go-route-handlers-routego-en-nextjs-165)
 - [IA](#-ia-con-anti-fuga-de-tokens)
 - [SEO](#-seo-sitemap-y-robots)
 - [WebSocket](#-websocket)
@@ -58,6 +66,7 @@ npm install @seip/nextjs
 - [Despliegue en VPS](#-despliegue-en-vps-pm2--nginx)
 - [Aplicación de escritorio](#-aplicación-de-escritorio-electron)
 - [Next.js 16: compatibilidad y solución de problemas](#-nextjs-16-compatibilidad-y-solución-de-problemas)
+- [Novedades 0.1.0](#-novedades-010)
 - [Novedades 0.0.6](#-novedades-006)
 - [Novedades 0.0.5](#-novedades-005)
 - [Novedades 0.0.4](#-novedades-004)
@@ -654,6 +663,80 @@ La lista se comparte entre `proxy.js` y las rutas, y en producción se guarda en
 
 API de bajo nivel: `Auth.generateToken(payload, secret, expiresIn)`, `Auth.verifyToken(token)`,
 `Auth.encrypt(obj)` / `Auth.decrypt(str)`.
+
+---
+
+## 🛡️ 2FA / OTP (TOTP, códigos de recuperación y Email)
+
+Cero dependencias externas: implementa **TOTP (RFC 6238)** para Google Authenticator / Authy,
+generador de **código QR en SVG y terminal**, **códigos de recuperación de un solo uso** y
+**OTP por email** vía `Mailer`.
+
+### 1. TOTP y QR en SVG / terminal
+
+```javascript
+import { Otp } from "@seip/nextjs/otp";
+
+// 1. Al activar 2FA en la cuenta del usuario
+const secret = Otp.generateSecret(); // Base32 (20 bytes)
+const uri = Otp.keyUri({ secret, account: user.email, issuer: "MiApp" });
+const qrSvg = Otp.toSvg(uri, { size: 220 }); // <svg> listo para <img> o dangerouslySetInnerHTML
+// En consola: console.log(Otp.toTerminal(uri));
+
+// 2. Códigos de recuperación (muestra `codes` una vez; guarda `hashes` como JSON en BD)
+const { codes, hashes } = Otp.generateRecoveryCodes(8);
+
+// 3. Verificar código con protección anti-replay
+const res = Otp.verify(inputCode, user.otp_secret, {
+  window: 1,                     // ±30 segundos de tolerancia
+  lastUsedStep: user.otp_last_step, // impide reusar el mismo código en la ventana
+});
+if (res.valid) {
+  await User.update(user.id, { otp_last_step: res.step });
+} else {
+  // Alternativa: verificar si ingresó un código de recuperación
+  const rec = Otp.verifyRecoveryCode(inputCode, user.otp_recovery_codes);
+  if (rec.valid) {
+    await User.update(user.id, { otp_recovery_codes: JSON.stringify(rec.remaining) });
+  }
+}
+```
+
+### 2. Flujo de login en 2 pasos con `Auth.createTwoFactorChallenge`
+
+Un challenge token es rechazado automáticamente por `Auth.verifyToken()` y `proxy.js`, de modo que
+nadie puede usarlo como cookie de sesión antes de completar el segundo factor:
+
+```javascript
+import { Auth } from "@seip/nextjs/auth";
+
+// Paso 1 (tras verificar email + password):
+const challengeToken = Auth.createTwoFactorChallenge({ id: user.id, role: user.role }, { expiresIn: "5m" });
+
+// Paso 2 (tras verificar Otp.verify o Otp.verifyRecoveryCode):
+const pending = Auth.verifyTwoFactorChallenge(challengeToken);
+if (pending) {
+  Auth.revoke(challengeToken); // invalida el challenge para que sea de un solo uso
+  await Auth.login({ id: pending.id, role: pending.role }, { cookieStore: await cookies() });
+}
+```
+
+### 3. Email OTP (opcional vía `Mailer`)
+
+```javascript
+import { Otp } from "@seip/nextjs/otp";
+
+// Genera un código numérico de 6 dígitos (TTL 10m, máx 5 intentos) y lo envía con Mailer
+await Otp.sendEmailCode({
+  to: user.email,
+  appName: "MiApp",
+  ttlMs: 10 * 60 * 1000,
+});
+
+// En el endpoint de verificación:
+const check = Otp.verifyEmailCode(user.email, codeFromUser);
+// check.valid === true | false (reason: "missing" | "expired" | "attempts_exceeded" | "mismatch")
+```
 
 ---
 
@@ -1479,6 +1562,131 @@ export default async function AdminPage({ searchParams }) {
 
 ---
 
+## 📊 Métricas del servidor
+
+```javascript
+import { Metrics } from "@seip/nextjs/metrics";
+
+const snapshot = await Metrics.collect({ includeDb: true });
+// snapshot = {
+//   timestamp,
+//   cpu: { usagePercent, cores, model, loadAvg },
+//   memory: { total, free, used, usedPercent },
+//   disk: { path, total, used, free, available, usedPercent } | null,
+//   process: { pid, runtime: "node", nodeVersion, uptimeSeconds, memory: { rss, heapUsed, heapTotal } },
+//   host: { hostname, uptimeSeconds, platform, release },
+//   database: { type, connected, latencyMs, sizeBytes }
+// }
+
+Metrics.formatBytes(snapshot.memory.used); // "1.4 GB"
+```
+
+Telemetría honesta sin dependencias: si el sistema operativo no expone algún contador (por ejemplo, disco), devuelve `null` en lugar de inventar números.
+
+---
+
+## 🎛️ Panel de Administración (CLI + Roles + DataTable)
+
+Un solo comando copia los templates editables a `src/app/admin` (o `app/admin` si no usas `src/`), instala los componentes UI necesarios, crea la tabla propia `admins` y configura tu primer usuario administrador con **2FA TOTP activado por defecto**:
+
+```bash
+npx seip admin --user "admin@example.com" --password "password123"
+```
+
+Opciones del CLI:
+
+```bash
+npx seip admin --user "admin@example.com" --password "password123" --role superadmin --issuer "MiApp"
+npx seip admin --user "viewer@example.com" --password "password123" --role viewer --no-2fa   # sin 2FA
+npx seip admin --user "admin@example.com" --reset-2fa                                       # regenera QR y recovery codes
+npx seip admin --force                                                                      # actualiza templates (guarda .bak)
+```
+
+Qué incluye el scaffold:
+- **Modelo separado `Admin` (`admins`)** en `src/models/admin.js` (o `models/admin.js`): `email`, `password` (`hash: true, hidden: true`), `role`, `otp_secret`, `otp_enabled`, `otp_recovery_codes`, `otp_last_step`, `last_login_at`.
+- **Auth por roles (`superadmin`, `admin`, `viewer`)** y **login en 2 pasos** (contraseña → TOTP 6 dígitos anti-replay o código de recuperación).
+- **Dashboard de métricas** en `/admin`: tarjetas `StatCard` + barras de uso de CPU, RAM, disco, proceso y latencia de BD. Por defecto hace polling a `/api/admin/metrics` (Node) cada 5s y cambia automáticamente a SSE en tiempo real si habilitas `/api/admin/metrics/stream` en Go.
+- **Visor de modelos solo lectura** en `/admin/models/[slug]` con `<DataTable mode="url">` (búsqueda, filtros, orden y paginación en URL; sin exportación CSV).
+
+Para sumar tus propios modelos al menú lateral, edita `admin.config.js`:
+
+```javascript
+import { AdminKit } from "@seip/nextjs/admin";
+import Admin from "@/models/admin";
+import User from "@/models/user";
+import Order from "@/models/order";
+
+export const ADMIN_ROLES = ["superadmin", "admin", "viewer"];
+export const ADMIN_COOKIE_KEY = "auth";
+
+export const adminRegistry = AdminKit.registerModels([
+  Admin,
+  User,
+  { model: Order, label: "Pedidos", exclude: ["internal_notes"] },
+]);
+```
+
+`AdminKit.introspectModel()` oculta automáticamente columnas `hidden: true` y campos sensibles (`password`, `secret`, `otp_*`, `token`, `hash`).
+
+Protege el panel desde `proxy.js`:
+
+```javascript
+import { Auth } from "@seip/nextjs/auth";
+
+export async function proxy(request) {
+  return Auth.handleProxy(request, {
+    guestOnlyRoutes: ["/admin/login"],
+    roleRoutes: {
+      "/admin": ["superadmin", "admin", "viewer"],
+      "/api/admin/*": ["superadmin", "admin", "viewer"],
+    },
+    redirectToLogin: "/admin/login",
+    redirectToDashboard: "/admin",
+    redirectToForbidden: "/admin/login",
+  });
+}
+```
+
+---
+
+## 🐹 Go Route Handlers (`route.go` en Next.js 16.5+)
+
+Desde **Next.js 16.5**, el App Router permite definir API endpoints en Go (`app/api/**/route.go`, actualmente detrás de `experimental.goRoutes: true` con Turbopack y Go 1.24+). Next.js los compila en un único binario nativo junto al servidor Node.
+
+### Cuándo conviene Go vs Node.js
+
+| Caso de uso | Dónde | Motivo |
+| --- | --- | --- |
+| **SSE (Server-Sent Events)**, métricas en vivo, feeds/notificaciones | **Go (`route.go`)** | Cada conexión ocupa ~2 KB en una goroutine con `http.Flusher` y `<-r.Context().Done()` sin cargar el event loop de Node. |
+| **Lectura directa / alta concurrencia** sobre tablas | **Go (`route.go`)** | Respuestas JSON paginadas rápidas usando `database/sql` sin overhead de GC. |
+| **Webhooks de alto volumen / payloads pesados** | **Go (`route.go`)** | `http.MaxBytesReader` y verificación HMAC de cuerpo crudo a velocidad nativa. |
+| **Server Actions, mutations ORM, `revalidateTag`, relaciones** | **Node.js** | `Model.create`/`update` y la invalidación de caché de React (`revalidateTag`) viven en Node. |
+
+### Scaffold opcional con `npx seip make:go`
+
+```bash
+npx seip make:go                 # crea go.mod, internal/seip/* y /api/admin/metrics/stream/route.go
+npx seip make:go sse eventos     # crea /api/eventos/route.go (SSE pub/sub con DefaultHub)
+npx seip make:go model User      # crea /api/users/route.go (GET JSON paginado de solo lectura)
+```
+
+Qué incluye `internal/seip`:
+- **`auth.go`**: verifica exactamente los mismos tokens cifrados de `@seip/nextjs` (`HMAC-SHA256` + `AES-256-GCM` sobre cookie `auth` o `Authorization: Bearer`), rechaza tokens `2fa_challenge`, y expone `VerifyRequest`, `HasRole`, `RequireAuth` y `RequireRole`.
+- **`sse.go`**: `Stream(w, r)` con cabeceras SSE (`X-Accel-Buffering: no` para Nginx) + `DefaultHub` pub/sub en memoria compartido entre todos los `route.go`.
+- **`metrics.go`**: métricas de sistema (`/proc` y `statfs` en Linux, runtime Go) compatibles con el componente `<MetricsDashboard />` del Panel Admin.
+
+Activa Go Route Handlers en `next.config.mjs`:
+
+```javascript
+export default {
+  experimental: {
+    goRoutes: true,
+  },
+};
+```
+
+---
+
 ## 🤖 IA con anti-fuga de tokens
 
 ```javascript
@@ -1694,7 +1902,7 @@ se copia la plantilla empaquetada.
 
 ```bash
 # Modelos y migraciones
-npx seip make:model User
+npx seip make:model User [--dir=src/models]
 npx seip make:migration [nombre] [--yes]
 npx seip migrate
 npx seip migrate:status
@@ -1703,6 +1911,13 @@ npx seip migrate:rollback
 # Seeds
 npx seip make:seed users
 npx seip seed [--force]
+
+# Panel Admin (2FA activo por defecto)
+npx seip admin --user "admin@example.com" --password "password123"
+npx seip admin --user "admin@example.com" --reset-2fa
+
+# Go Route Handlers (Next.js 16.5+ route.go)
+npx seip make:go [init | sse <ruta> | model <Modelo>]
 
 # UI
 npx seip make:ui [componentes...] [--list] [--dir=src/ui] [--force]
@@ -1830,6 +2045,22 @@ Notas para Next 16:
   `TableQuery.parse`.
 - `revalidateTag(tag, "max")` se usa internamente (perfil requerido en Next 16).
 - Turbopack es el bundler por defecto en `dev` y `build`: el paquete compila sin configuración.
+
+---
+
+## 🆕 Novedades 0.1.0
+
+**Correcciones**
+- `Auth.handleProxy`: ordenación de `roleRoutes` por especificidad (prefijos más largos tienen prioridad), prevención de bucles de redirección entre `guestOnlyRoutes` y `roleRoutes` (incluido `/admin/login` bajo `/admin`).
+- `RateLimit.check()`: ahora devuelve `allowed`, `resetAt` y `retryAfter` en el objeto de retorno (consistente con `index.d.ts`).
+- `safeAction` y `apiHandler`: prefijo de rate limit aislado por instancia por defecto y corrección en `buildCorsHeaders` (`Vary: Origin`, coincidencia estricta de array de orígenes y manejo seguro de `credentials: true`).
+- `WebSocketManager`: espera la carga inicial de `ws` sin race condition al iniciar el servidor; parser de flags CLI (`--flag value` y `--flag=value`) corregido y `--dir` conectado en `make:model`.
+
+**Nuevo**
+- `@seip/nextjs/otp`: 2FA TOTP (RFC 6238) con protección anti-replay, generador de QR SVG y ASCII en terminal sin dependencias, códigos de recuperación y Email OTP vía `Mailer`; más `Auth.createTwoFactorChallenge()` / `Auth.verifyTwoFactorChallenge()`.
+- `@seip/nextjs/metrics`: métricas reales de servidor (CPU, RAM, disco, proceso Node y ping BD).
+- `@seip/nextjs/admin` + `npx seip admin`: panel de administración completo con modelo `Admin`, auth por roles, 2FA activado por defecto, métricas en vivo y visor de modelos solo lectura con `<DataTable mode="url">`.
+- `npx seip make:go`: scaffold opcional para `route.go` en Next.js 16.5+ (`internal/seip` con verificación de tokens compatible, hub SSE, stream de métricas y endpoints JSON read-only desde modelos).
 
 ---
 

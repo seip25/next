@@ -122,6 +122,7 @@ class RateLimit {
     const remaining = Math.max(0, max - count);
     const resetSeconds = Math.ceil((bucket.resetTime - now) / 1000);
     const exceeded = count > max;
+    const retryAfter = exceeded ? Math.max(1, resetSeconds) : 0;
 
     const headers = {
       "X-RateLimit-Limit": String(max),
@@ -132,18 +133,21 @@ class RateLimit {
 
     let response = null;
     if (exceeded) {
-      headers["Retry-After"] = String(Math.max(1, resetSeconds));
-      response = new Response(JSON.stringify({ error: message, retryAfter: resetSeconds }), {
+      headers["Retry-After"] = String(retryAfter);
+      response = new Response(JSON.stringify({ error: message, retryAfter }), {
         status: statusCode,
         headers,
       });
     }
 
     return {
+      allowed: !exceeded,
       exceeded,
       count,
       remaining,
       resetTime: bucket.resetTime,
+      resetAt: bucket.resetTime,
+      retryAfter,
       response,
     };
   }

@@ -13,9 +13,8 @@ function applyWsModule(wsModule) {
 }
 
 onModuleRegistered("ws", applyWsModule);
-importOptional("ws").then((mod) => {
-  if (mod && !WebSocketServer) applyWsModule(mod);
-});
+const initialWsMod = await importOptional("ws");
+if (initialWsMod && !WebSocketServer) applyWsModule(initialWsMod);
 
 /**
  * Standalone or embedded WebSocket Server Manager for VPS PM2 deployments and Electron.

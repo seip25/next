@@ -370,7 +370,7 @@ class Auth {
     return `${header}.${body}.${signature}`;
   }
 
-  static verifyToken(token, secret = process.env.JWT_SECRET) {
+  static _verifyRawToken(token, secret = process.env.JWT_SECRET) {
     if (!token || typeof token !== "string" || token.length > 8192) return null;
 
     // Fail closed: without a secret there is no way to verify a token.
@@ -414,6 +414,50 @@ class Auth {
     } catch {
       return null;
     }
+  }
+
+  static verifyToken(token, secret = process.env.JWT_SECRET) {
+    const payload = this._verifyRawToken(token, secret);
+    if (!payload || payload._purpose === "2fa_challenge") return null;
+    return payload;
+  }
+
+  /**
+   * Issues a short-lived challenge token for step 2 of 2FA login.
+   * Deliberately rejected by `Auth.verifyToken()` so it cannot be used as a session cookie.
+   * @param {Object} payload
+   * @param {Object} [options={}]
+   * @param {string|number} [options.expiresIn="5m"]
+   * @param {string} [options.secret=process.env.JWT_SECRET]
+   * @returns {string}
+   */
+  static createTwoFactorChallenge(payload, options = {}) {
+    if (!payload || typeof payload !== "object") {
+      throw new Error("[AUTH ERROR] createTwoFactorChallenge requires an object payload.");
+    }
+    const { expiresIn = "5m", secret = process.env.JWT_SECRET } = options;
+    return this.generateToken(
+      {
+        ...payload,
+        _purpose: "2fa_challenge",
+        _sessionId: payload._sessionId || randomUUID(),
+      },
+      secret,
+      expiresIn
+    );
+  }
+
+  /**
+   * Verifies a 2FA challenge token created by `createTwoFactorChallenge()`.
+   * @param {string} token
+   * @param {string} [secret=process.env.JWT_SECRET]
+   * @returns {Object|null}
+   */
+  static verifyTwoFactorChallenge(token, secret = process.env.JWT_SECRET) {
+    const payload = this._verifyRawToken(token, secret);
+    if (!payload || payload._purpose !== "2fa_challenge") return null;
+    const { _purpose: _ignored, ...rest } = payload;
+    return rest;
   }
 
   /**
@@ -568,20 +612,40 @@ class Auth {
     const isProtected = protectedRoutes.some((route) => matchesRoute(pathname, route));
     const isGuestOnly = guestOnlyRoutes.some((route) => matchesRoute(pathname, route));
 
-    // Check roleRoutes (matches also imply authentication is required)
-    let requiredRoles = null;
-    if (roleRoutes && typeof roleRoutes === "object") {
-      for (const [pattern, roles] of Object.entries(roleRoutes)) {
-        if (matchesRoute(pathname, pattern)) {
-          requiredRoles = Array.isArray(roles) ? roles : [roles];
-          break;
+    const resolveRolePattern = (targetPath) => {
+      if (!roleRoutes || typeof roleRoutes !== "object") return null;
+      const entries = Object.entries(roleRoutes).sort(([a], [b]) => {
+        const norm = (p) => String(p || "").replace(/\*$/, "").replace(/\/+$/, "");
+        const lenA = norm(a).length;
+        const lenB = norm(b).length;
+        if (lenB !== lenA) return lenB - lenA;
+        const wildA = String(a).endsWith("*") ? 1 : 0;
+        const wildB = String(b).endsWith("*") ? 1 : 0;
+        return wildA - wildB;
+      });
+      for (const [pattern, roles] of entries) {
+        if (matchesRoute(targetPath, pattern)) {
+          return Array.isArray(roles) ? roles : [roles];
         }
       }
-    }
+      return null;
+    };
+
+    const loginPathname = (() => {
+      try {
+        return new URL(redirectToLogin, baseUrl).pathname;
+      } catch {
+        return redirectToLogin;
+      }
+    })();
+
+    // Check roleRoutes (matches also imply authentication is required)
+    const requiredRoles = resolveRolePattern(pathname);
 
     const isApi = pathname.startsWith("/api/");
+    const skipAuthGuard = isGuestOnly || (!isApi && pathname === loginPathname);
 
-    if ((isProtected || requiredRoles) && !user) {
+    if (!skipAuthGuard && (isProtected || requiredRoles) && !user) {
       if (isApi) {
         return new Response(JSON.stringify({ error: "Unauthorized" }), {
           status: 401,
@@ -594,7 +658,7 @@ class Auth {
       return Response.redirect(targetUrl.toString(), 307);
     }
 
-    if (requiredRoles && user && !this.hasRole(user, requiredRoles)) {
+    if (!isGuestOnly && requiredRoles && user && !this.hasRole(user, requiredRoles)) {
       if (isApi) {
         return new Response(JSON.stringify({ error: "Forbidden" }), {
           status: 403,
@@ -602,11 +666,25 @@ class Auth {
         });
       }
       const targetUrl = new URL(redirectToForbidden, baseUrl);
-      return Response.redirect(targetUrl.toString(), 307);
+      if (targetUrl.pathname !== pathname) {
+        return Response.redirect(targetUrl.toString(), 307);
+      }
+      return null;
     }
 
     if (isGuestOnly && user) {
       const targetUrl = new URL(redirectToDashboard, baseUrl);
+      const dashRoles = resolveRolePattern(targetUrl.pathname);
+      if (dashRoles && !this.hasRole(user, dashRoles)) {
+        const forbiddenUrl = new URL(redirectToForbidden, baseUrl);
+        if (forbiddenUrl.pathname === pathname) {
+          return null;
+        }
+        return Response.redirect(forbiddenUrl.toString(), 307);
+      }
+      if (targetUrl.pathname === pathname) {
+        return null;
+      }
       return Response.redirect(targetUrl.toString(), 307);
     }
 
@@ -753,7 +831,7 @@ class Auth {
    * @returns {boolean} true when the session was revoked.
    */
   static revoke(token, secret = process.env.JWT_SECRET) {
-    const payload = this.verifyToken(token, secret);
+    const payload = this._verifyRawToken(token, secret);
     if (!payload || !payload._sessionId) return false;
     const expMs = tokenExpiryMs(token) || Date.now() + 7 * 24 * 3600 * 1000;
     syncRevocationsFromDisk();

@@ -2,6 +2,7 @@
 
 import colors from "../core/util/colors.js";
 import { loadEnvFiles } from "../core/util/env.js";
+import { parseArgs } from "../core/util/args.js";
 
 // Load .env BEFORE importing the database module: it reads DB_TYPE / DATABASE_URL at import time.
 loadEnvFiles();
@@ -22,12 +23,30 @@ const { generateNginxConfig } = await import("../core/cli/nginx.js");
 const { makeDesktop } = await import("../core/cli/desktop.js");
 const { makeSeo } = await import("../core/cli/seo.js");
 const { makeUi } = await import("../core/cli/ui.js");
+const { setupAdmin } = await import("../core/cli/admin.js");
+const { makeGo } = await import("../core/cli/go.js");
 const { Database } = await import("../core/database.js");
 
-const args = process.argv.slice(2);
-// Allow global flags before the command, e.g. `--yes migrate`.
-const command = args.find((arg) => !arg.startsWith("-"));
-const positional = args.filter((arg) => !arg.startsWith("-") && arg !== command);
+const BOOLEAN_FLAGS = [
+  "yes",
+  "y",
+  "force",
+  "list",
+  "auth",
+  "no-2fa",
+  "reset-2fa",
+  "help",
+  "h",
+  "start",
+  "with-ws",
+  "ssl",
+  "www",
+  "no-www",
+];
+
+const { command, positional, flags } = parseArgs(process.argv.slice(2), {
+  booleanFlags: BOOLEAN_FLAGS,
+});
 
 function showHelp() {
   console.log(colors.bold.cyan("\n============================================================="));
@@ -36,13 +55,15 @@ function showHelp() {
 
   console.log(colors.bold("Comandos disponibles:\n"));
 
-  console.log(colors.green("  make:model <Name>         ") + colors.gray("Crea un modelo en src/models o app/models"));
+  console.log(colors.green("  make:model <Name> [--dir] ") + colors.gray("Crea un modelo en src/models o app/models"));
   console.log(colors.green("  make:migration [name]     ") + colors.gray("Genera migración SQL comparando modelos con la BD"));
   console.log(colors.green("  migrate                   ") + colors.gray("Ejecuta migraciones pendientes"));
   console.log(colors.green("  migrate:status            ") + colors.gray("Muestra el estado de migraciones aplicadas"));
   console.log(colors.green("  migrate:rollback          ") + colors.gray("Revierte el último lote de migraciones"));
   console.log(colors.green("  make:seed <name>          ") + colors.gray("Crea un archivo de seed en database/seeds/"));
   console.log(colors.green("  seed [--force]            ") + colors.gray("Ejecuta los seeds pendientes (--force re-ejecuta todos)"));
+  console.log(colors.green("  admin [--user --password] ") + colors.gray("Instala Panel Admin y crea usuario (2FA activo por defecto, --no-2fa)"));
+  console.log(colors.green("  make:go [init|sse|model]  ") + colors.gray("Scaffold de route.go (Next.js 16.5+: auth, SSE, métricas, modelos)"));
   console.log(colors.green("  make:ecosystem            ") + colors.gray("Genera ecosystem.config.cjs para PM2 en VPS"));
   console.log(colors.green("  nginx:conf [domain]       ") + colors.gray("Genera configuración Nginx y comandos Certbot"));
   console.log(colors.green("  make:desktop              ") + colors.gray("Scaffold de Electron (Win, Mac, Linux, Portable)"));
@@ -53,17 +74,18 @@ function showHelp() {
 }
 
 async function run() {
-  if (!command || command === "--help" || command === "-h" || command === "help") {
+  if (!command || flags.help || flags.h || command === "help") {
     showHelp();
     process.exit(0);
   }
 
-  const autoYes = args.includes("--yes") || args.includes("-y");
+  const autoYes = Boolean(flags.yes || flags.y);
+  const customDir = typeof flags.dir === "string" ? flags.dir : null;
 
   switch (command) {
     case "make:model":
     case "model": {
-      makeModel(positional[0]);
+      makeModel(positional[0], customDir);
       break;
     }
     case "make:migration": {
@@ -87,7 +109,29 @@ async function run() {
       break;
     }
     case "seed": {
-      await runSeeds(args.includes("--force"));
+      await runSeeds(Boolean(flags.force));
+      break;
+    }
+    case "admin":
+    case "make:admin": {
+      await setupAdmin({
+        user: typeof flags.user === "string" ? flags.user : typeof flags.email === "string" ? flags.email : undefined,
+        password: typeof flags.password === "string" ? flags.password : undefined,
+        role: typeof flags.role === "string" ? flags.role : "superadmin",
+        twoFactor: !flags["no-2fa"],
+        reset2fa: Boolean(flags["reset-2fa"]),
+        issuer: typeof flags.issuer === "string" ? flags.issuer : undefined,
+        dir: customDir || undefined,
+        force: Boolean(flags.force),
+      });
+      break;
+    }
+    case "make:go":
+    case "go": {
+      await makeGo(positional[0] || "init", positional[1] || null, {
+        dir: customDir || undefined,
+        force: Boolean(flags.force),
+      });
       break;
     }
     case "make:ecosystem":
@@ -107,11 +151,10 @@ async function run() {
     }
     case "make:ui":
     case "ui": {
-      const dirArg = args.find((arg) => arg.startsWith("--dir="));
       makeUi(positional, {
-        force: args.includes("--force"),
-        list: args.includes("--list"),
-        dir: dirArg ? dirArg.slice("--dir=".length) : undefined,
+        force: Boolean(flags.force),
+        list: Boolean(flags.list),
+        dir: customDir || undefined,
       });
       break;
     }
@@ -122,9 +165,13 @@ async function run() {
     }
     case "ws:start": {
       const { WebSocketManager } = await import("../core/ws.js");
-      const portArg = args.find((arg) => /^\d+$/.test(arg)) || process.env.WS_PORT || "3001";
+      const portArg =
+        positional.find((arg) => /^\d+$/.test(arg)) ||
+        (typeof flags.port === "string" ? flags.port : null) ||
+        process.env.WS_PORT ||
+        "3001";
       const port = parseInt(portArg, 10);
-      const auth = args.includes("--auth") || process.env.WS_AUTH === "true";
+      const auth = Boolean(flags.auth) || process.env.WS_AUTH === "true";
       new WebSocketManager({ port, auth });
       // Long-running server: do not close connections / exit.
       return { keepAlive: true };

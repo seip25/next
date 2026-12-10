@@ -3,6 +3,8 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { UI_COMPONENTS } from "../core/cli/ui.js";
+import { ADMIN_TEMPLATE_FILES } from "../core/cli/admin.js";
+import { GO_TEMPLATE_FILES } from "../core/cli/go.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const errors = [];
@@ -67,6 +69,20 @@ for (const [key, entry] of Object.entries(UI_COMPONENTS)) {
   const abs = path.join(uiDir, entry.file);
   if (!fs.existsSync(abs)) {
     errors.push(`UI component "${key}" references missing file: ui/${entry.file}`);
+  }
+}
+
+// 3b. Verify Admin & Go template files exist
+const adminTplDir = path.join(ROOT, "templates", "admin");
+for (const file of ADMIN_TEMPLATE_FILES) {
+  if (!fs.existsSync(path.join(adminTplDir, file))) {
+    errors.push(`Missing admin template file: templates/admin/${file}`);
+  }
+}
+const goTplDir = path.join(ROOT, "templates", "go");
+for (const file of GO_TEMPLATE_FILES) {
+  if (!fs.existsSync(path.join(goTplDir, file))) {
+    errors.push(`Missing Go template file: templates/go/${file}`);
   }
 }
 

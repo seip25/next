@@ -74,6 +74,18 @@
       "types": "./core/mailer.d.ts",
       "default": "./core/mailer.js"
     },
+    "./otp": {
+      "types": "./core/otp.d.ts",
+      "default": "./core/otp.js"
+    },
+    "./metrics": {
+      "types": "./core/metrics.d.ts",
+      "default": "./core/metrics.js"
+    },
+    "./admin": {
+      "types": "./core/admin.d.ts",
+      "default": "./core/admin.js"
+    },
     "./colors": {
       "default": "./core/util/colors.js"
     },
@@ -99,6 +111,10 @@
     "sqlite",
     "database",
     "auth",
+    "2fa",
+    "totp",
+    "admin",
+    "goroutes",
     "proxy",
     "ai",
     "deepseek",
@@ -127,6 +143,7 @@
   "files": [
     "bin",
     "core",
+    "templates",
     "ui",
     "index.js",
     "index.d.ts",

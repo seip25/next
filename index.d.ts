@@ -140,6 +140,8 @@ export class Auth {
   static decrypt(data: string, secret?: string): any;
   static generateToken(payload: any, secret?: string, expiresIn?: string | number): string;
   static verifyToken(token: string, secret?: string): any;
+  static createTwoFactorChallenge(payload: Record<string, any>, options?: { expiresIn?: string | number; secret?: string }): string;
+  static verifyTwoFactorChallenge(token: string, secret?: string): any;
   /** Sanitizes `?from=...` post-login redirects to prevent Open Redirect attacks. */
   static safeRedirect(target: string | null | undefined, fallback?: string): string;
   /** Checks whether `user` holds at least one of the required roles (`user.role` or `user.roles`). */
@@ -646,6 +648,188 @@ export class Mailer {
   static verify(config?: MailerConfig): Promise<boolean>;
 }
 
+export class Otp {
+  static generateSecret(options?: { bytes?: number }): string;
+  static generate(
+    secret: string,
+    options?: { step?: number; digits?: number; algorithm?: "sha1" | "sha256" | "sha512"; timestamp?: number }
+  ): string;
+  static verify(
+    token: string,
+    secret: string,
+    options?: {
+      window?: number;
+      step?: number;
+      digits?: number;
+      algorithm?: "sha1" | "sha256" | "sha512";
+      timestamp?: number;
+      lastUsedStep?: number | null;
+    }
+  ): { valid: boolean; delta?: number; step?: number; replayed?: boolean };
+  static keyUri(params: {
+    secret: string;
+    account: string;
+    issuer?: string;
+    digits?: number;
+    period?: number;
+    algorithm?: string;
+  }): string;
+  static qrMatrix(text: string): boolean[][];
+  static toSvg(text: string, options?: { size?: number; margin?: number; fg?: string; bg?: string }): string;
+  static toTerminal(text: string, options?: { margin?: number }): string;
+  static generateRecoveryCodes(count?: number): { codes: string[]; hashes: string[] };
+  static verifyRecoveryCode(code: string, storedHashes: string[] | string): { valid: boolean; remaining: string[] };
+  static createEmailCode(params: {
+    identifier: string;
+    ttlMs?: number;
+    digits?: number;
+    maxAttempts?: number;
+  }): { code: string; expiresAt: number };
+  static verifyEmailCode(
+    identifier: string,
+    code: string
+  ): { valid: boolean; reason?: "missing" | "expired" | "attempts_exceeded" | "mismatch" };
+  static sendEmailCode(params: {
+    to: string;
+    from?: string;
+    identifier?: string;
+    subject?: string;
+    appName?: string;
+    ttlMs?: number;
+    digits?: number;
+    maxAttempts?: number;
+    mailerConfig?: MailerConfig;
+    text?: string;
+    html?: string;
+  }): Promise<{ sent: boolean; expiresAt: number; messageId: string }>;
+  static clearEmailCodes(): void;
+}
+
+export interface ServerMetrics {
+  timestamp: string;
+  cpu: {
+    usagePercent: number | null;
+    cores: number;
+    model: string | null;
+    loadAvg: number[];
+  };
+  memory: {
+    total: number;
+    free: number;
+    used: number;
+    usedPercent: number | null;
+  };
+  disk: {
+    path: string;
+    total: number;
+    used: number;
+    free: number;
+    available: number;
+    usedPercent: number | null;
+  } | null;
+  process: {
+    pid: number;
+    runtime: string;
+    nodeVersion: string;
+    platform: string;
+    arch: string;
+    env: string;
+    uptimeSeconds: number;
+    memory: {
+      rss: number;
+      heapTotal: number;
+      heapUsed: number;
+      external: number;
+      arrayBuffers: number;
+    };
+  };
+  host: {
+    hostname: string;
+    uptimeSeconds: number;
+    platform: string;
+    release: string;
+  };
+  database?: {
+    type: string;
+    connected: boolean;
+    latencyMs: number | null;
+    sizeBytes: number | null;
+    error?: string;
+  } | null;
+}
+
+export class Metrics {
+  static collect(options?: {
+    diskPath?: string;
+    includeDb?: boolean;
+    db?: Database;
+    sampleMs?: number;
+  }): Promise<ServerMetrics>;
+  static formatBytes(bytes: number | null | undefined, decimals?: number): string;
+}
+
+export interface AdminColumnDescriptor {
+  key: string;
+  header: string;
+  type: string;
+  sortable: boolean;
+  filter: { type: string; options?: any } | null;
+  hideOnMobile: boolean;
+  primary: boolean;
+}
+
+export interface AdminModelEntry {
+  model: typeof Model;
+  table: string;
+  primaryKey: string;
+  slug: string;
+  label: string;
+  columns: AdminColumnDescriptor[];
+  searchable: string[];
+  sortable: string[];
+  filterable: string[];
+  defaultSort: string | null;
+  defaultDir: "asc" | "desc";
+}
+
+export interface AdminRegistry {
+  list: AdminModelEntry[];
+  bySlug: Record<string, AdminModelEntry>;
+  menu: Array<{ slug: string; label: string; table: string; primaryKey: string }>;
+}
+
+export class AdminKit {
+  static hasGoMetricsStream(appRoot?: string): boolean;
+  static introspectModel(
+    ModelClass: typeof Model,
+    overrides?: {
+      slug?: string;
+      label?: string;
+      exclude?: string[];
+      searchable?: string[];
+      sortable?: string[];
+      filterable?: string[];
+      filterOptions?: Record<string, any[]>;
+      labels?: Record<string, string>;
+      primaryColumn?: string;
+      defaultSort?: string | null;
+      defaultDir?: "asc" | "desc";
+    }
+  ): AdminModelEntry;
+  static registerModels(entries?: Array<typeof Model | ({ model: typeof Model } & Record<string, any>)>): AdminRegistry;
+  static queryModel<T = any>(
+    entry: AdminModelEntry,
+    searchParams?: URLSearchParams | Record<string, any>,
+    options?: {
+      defaultLimit?: number;
+      maxLimit?: number;
+      withDeleted?: boolean;
+      hydrate?: boolean | "dates";
+      db?: Database;
+    }
+  ): Promise<PaginateResult<T> & { query: Partial<TableQueryState> }>;
+}
+
 export const colors: Record<string, (text: string | number) => string> & {
   bold: Record<string, (text: string | number) => string>;
 };
@@ -677,6 +861,9 @@ declare const _default: {
   HttpError: typeof HttpError;
   Cron: typeof Cron;
   Mailer: typeof Mailer;
+  Otp: typeof Otp;
+  Metrics: typeof Metrics;
+  AdminKit: typeof AdminKit;
 };
 
 export default _default;

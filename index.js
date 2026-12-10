@@ -15,6 +15,9 @@ import { TableQuery } from "./core/table.js";
 import { safeAction, apiHandler, HttpError } from "./core/action.js";
 import { Cron } from "./core/cron.js";
 import { Mailer } from "./core/mailer.js";
+import { Otp } from "./core/otp.js";
+import { Metrics } from "./core/metrics.js";
+import { AdminKit } from "./core/admin.js";
 
 export {
   Database,
@@ -43,6 +46,9 @@ export {
   HttpError,
   Cron,
   Mailer,
+  Otp,
+  Metrics,
+  AdminKit,
 };
 
 export default {
@@ -72,4 +78,7 @@ export default {
   HttpError,
   Cron,
   Mailer,
+  Otp,
+  Metrics,
+  AdminKit,
 };
