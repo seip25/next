@@ -5,6 +5,7 @@ import colors from "../util/colors.js";
 import { database } from "../database.js";
 import { Model } from "../model.js";
 import { makeUi } from "./ui.js";
+import { ensureModelMigration } from "./migrate.js";
 
 const TEMPLATE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "templates", "auth");
 
@@ -194,7 +195,7 @@ export async function makeAuth(options = {}) {
     }
 
     if (anyProxyExists && !force) {
-      skipped.push(path.relative(cwd, proxyDest));
+      skipped.push(path.relative(cwd, proxyDest).split(path.sep).join("/"));
     } else {
       fs.mkdirSync(path.dirname(proxyDest), { recursive: true });
       if (fs.existsSync(proxyDest)) {
@@ -206,7 +207,7 @@ export async function makeAuth(options = {}) {
         }
       }
       fs.writeFileSync(proxyDest, proxyContent, "utf8");
-      copied.push(path.relative(cwd, proxyDest));
+      copied.push(path.relative(cwd, proxyDest).split(path.sep).join("/"));
     }
   }
 
@@ -218,7 +219,9 @@ export async function makeAuth(options = {}) {
   const dbInstance = options.db || database;
   const UserModel = createUserCliModel(dbInstance);
   await dbInstance.init();
-  await dbInstance.query(UserModel.toDDL(dbInstance.type));
+  // Tracked migration (database/migrations/*_create_<table>.sql) so `seip migrate` recreates it on the VPS.
+  const tableMigration = await ensureModelMigration(dbInstance, UserModel, { cwd });
+  if (tableMigration.created) log(colors.gray(`  Migración creada: database/migrations/${tableMigration.file}`));
 
   log(colors.bold.green("\n[OK] Templates de Autenticación instalados"));
   if (copied.length > 0) log(colors.gray(`  Copiados (${copied.length}): ${copied.join(", ")}`));

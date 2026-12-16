@@ -1,11 +1,14 @@
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import readline from "node:readline/promises";
 import { stdin as input, stdout as output } from "node:process";
 import colors from "../util/colors.js";
 import { parseEnv, buildEcosystemContent } from "./ecosystem.js";
 import { buildNginxConfig } from "./nginx.js";
+
+const PACKAGE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 function readJson(file) {
   try {
@@ -41,7 +44,12 @@ function shellQuote(val) {
   return `'${String(val ?? "").replace(/'/g, "'\\''")}'`;
 }
 
-function copyFiltered(src, dest, excludeRel = []) {
+/**
+ * Copies a directory tree, skipping `excludeRel` paths, `.env*.local`, SQLite WAL files and,
+ * with `excludeRootEnv`, every top-level `.env*` file (Next.js copies `.env` / `.env.production`
+ * into `.next/standalone`, which would otherwise leak local secrets into the release).
+ */
+function copyFiltered(src, dest, excludeRel = [], { excludeRootEnv = false } = {}) {
   if (!fs.existsSync(src)) return;
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   fs.cpSync(src, dest, {
@@ -54,10 +62,123 @@ function copyFiltered(src, dest, excludeRel = []) {
         if (rel === ex || rel.startsWith(`${ex}/`)) return false;
       }
       if (/(?:^|\/)\.env(?:\..+)?\.local$/i.test(rel)) return false;
+      if (excludeRootEnv && /^\.env(?:\..+)?$/i.test(rel) && rel !== ".env.example") return false;
       if (/\.(?:db-wal|db-shm)$/i.test(rel)) return false;
       return true;
     },
   });
+}
+
+const FOREIGN_PLATFORM_RE = /(?:^|[-_.])(?:win32|windows|darwin|macos)(?:[-_.]|$)/i;
+
+function listPackageDirs(nodeModulesDir) {
+  const out = [];
+  if (!fs.existsSync(nodeModulesDir)) return out;
+  for (const entry of fs.readdirSync(nodeModulesDir, { withFileTypes: true })) {
+    if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
+    const full = path.join(nodeModulesDir, entry.name);
+    if (entry.name.startsWith("@")) {
+      for (const sub of fs.readdirSync(full, { withFileTypes: true })) {
+        if (sub.isDirectory()) out.push({ name: `${entry.name}/${sub.name}`, dir: path.join(full, sub.name) });
+      }
+    } else {
+      out.push({ name: entry.name, dir: full });
+    }
+  }
+  return out;
+}
+
+function containsNativeAddon(dir) {
+  const stack = [dir];
+  while (stack.length > 0) {
+    const current = stack.pop();
+    let entries = [];
+    try {
+      entries = fs.readdirSync(current, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      const full = path.join(current, entry.name);
+      if (entry.isDirectory()) {
+        if (entry.name !== "node_modules") stack.push(full);
+      } else if (entry.name.endsWith(".node")) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Standalone builds made on Windows/macOS bundle native addons for that OS
+ * (e.g. `@img/sharp-win32-x64`, `better-sqlite3`, `bcrypt`) and `npm install` is skipped on the VPS.
+ * Removes foreign-platform packages and returns `name@version` specs the VPS must reinstall for Linux.
+ *
+ * @param {string} versionDir
+ * @param {{ platform?: string }} [options]
+ * @returns {{ removed: string[], reinstall: string[] }}
+ */
+export function prepareNativeModulesForLinux(versionDir, { platform = process.platform } = {}) {
+  const result = { removed: [], reinstall: [] };
+  if (platform === "linux") return result;
+  const nodeModulesDir = path.join(versionDir, "node_modules");
+  const pkgs = listPackageDirs(nodeModulesDir);
+
+  const removed = new Set();
+  for (const pkg of pkgs) {
+    const shortName = pkg.name.split("/").pop();
+    if (FOREIGN_PLATFORM_RE.test(shortName)) {
+      fs.rmSync(pkg.dir, { recursive: true, force: true });
+      removed.add(pkg.name);
+    }
+  }
+
+  const reinstall = new Set();
+  for (const pkg of pkgs) {
+    if (removed.has(pkg.name) || pkg.name === "next" || pkg.name.startsWith("@next/")) continue;
+    const meta = readJson(path.join(pkg.dir, "package.json"));
+    if (!meta?.version) continue;
+    const optional = Object.keys(meta.optionalDependencies || {});
+    const hasAddon = containsNativeAddon(pkg.dir);
+    if (optional.some((dep) => removed.has(dep)) || hasAddon) {
+      reinstall.add(`${pkg.name}@${meta.version}`);
+      if (hasAddon) {
+        fs.rmSync(pkg.dir, { recursive: true, force: true });
+        removed.add(pkg.name);
+      }
+    }
+  }
+
+  result.removed = [...removed].sort();
+  result.reinstall = [...reinstall].sort();
+  return result;
+}
+
+/**
+ * Next.js compiles Go Route Handlers (`route.go`) for the build machine only (cross-compilation
+ * is unsupported). Returns the compiled Go executables in `.next/server` that are not Linux ELF binaries.
+ */
+export function findForeignGoBinaries(nextDir) {
+  const serverDir = path.join(nextDir, "server");
+  if (!fs.existsSync(serverDir)) return [];
+  const foreign = [];
+  for (const name of fs.readdirSync(serverDir)) {
+    if (!/^go-routes-/i.test(name)) continue;
+    const full = path.join(serverDir, name);
+    try {
+      const fd = fs.openSync(full, "r");
+      const magic = Buffer.alloc(4);
+      fs.readSync(fd, magic, 0, 4, 0);
+      fs.closeSync(fd);
+      if (!(magic[0] === 0x7f && magic[1] === 0x45 && magic[2] === 0x4c && magic[3] === 0x46)) {
+        foreign.push(name);
+      }
+    } catch {
+      // ignore unreadable entries
+    }
+  }
+  return foreign;
 }
 
 /**
@@ -77,8 +198,14 @@ export function buildRemoteDeployScript({
   certbotDomains,
   runNpmInstall = true,
   startPm2 = true,
+  nativeReinstall = [],
+  runMigrations = true,
+  sslCertPath = "",
 }) {
   const safeRemoteDir = String(remoteDir || `/var/www/${appName}`).replace(/\/+$/, "");
+  const nativeSpecs = (Array.isArray(nativeReinstall) ? nativeReinstall : [])
+    .filter((spec) => /^(?:@[a-z0-9._~-]+\/)?[a-z0-9._~-]+@[a-z0-9._+-]+$/i.test(spec))
+    .join(" ");
   const lines = [
     "#!/usr/bin/env bash",
     "set -euo pipefail",
@@ -95,6 +222,12 @@ export function buildRemoteDeployScript({
     `CERTBOT_DOMAINS=${shellQuote(certbotDomains || `-d ${domain || "example.com"}`)}`,
     `RUN_NPM_INSTALL=${runNpmInstall ? "1" : "0"}`,
     `START_PM2=${startPm2 ? "1" : "0"}`,
+    `NATIVE_PKGS=${shellQuote(nativeSpecs)}`,
+    `RUN_MIGRATIONS=${runMigrations ? "1" : "0"}`,
+    `SSL_CERT_PATH=${shellQuote(sslCertPath)}`,
+    "",
+    "# Never create world-writable files, even if the archive was produced on Windows (mode 0777/0666).",
+    "umask 022",
     "",
     'echo "============================================================="',
     'echo " @seip/nextjs VPS Deploy: $APP_NAME v$VERSION -> $REMOTE_DIR"',
@@ -106,17 +239,45 @@ export function buildRemoteDeployScript({
     "fi",
     "",
     "# 1. Prepare target directory (/var/www/<app>)",
+    "# sudo is only used when the current user cannot create/write the directory itself.",
     'if [ ! -d "$REMOTE_DIR" ]; then',
-    '  mkdir -p "$REMOTE_DIR" 2>/dev/null || $SUDO mkdir -p "$REMOTE_DIR"',
+    '  if ! mkdir -p "$REMOTE_DIR" 2>/dev/null; then',
+    '    $SUDO mkdir -p "$REMOTE_DIR"',
+    '    if [ -n "$SUDO" ]; then $SUDO chown "$(id -un):$(id -gn)" "$REMOTE_DIR"; fi',
+    "  fi",
+    "fi",
+    'if [ ! -w "$REMOTE_DIR" ]; then',
     '  if [ -n "$SUDO" ]; then',
     '    $SUDO chown -R "$(id -un):$(id -gn)" "$REMOTE_DIR"',
+    "  else",
+    '    echo "[ERROR] Sin permisos de escritura en $REMOTE_DIR" >&2',
+    "    exit 1",
     "  fi",
     "fi",
     "",
     "# 2. Preserve persistent production files before extracting new version",
     'PRESERVE_DIR="$(mktemp -d)"',
-    'cleanup() { rm -rf "$PRESERVE_DIR" "$ARCHIVE_PATH"; }',
+    'NATIVE_TMP=""',
+    'cleanup() { rm -rf "$PRESERVE_DIR" "$ARCHIVE_PATH" ${NATIVE_TMP:+"$NATIVE_TMP"}; }',
     "trap cleanup EXIT",
+    "",
+    "is_preserved() {",
+    '  case "$1" in',
+    "    .env|.env.*|database|database/*|logs|logs/*|public/uploads|public/uploads/*|.seip-release-files) return 0 ;;",
+    "  esac",
+    "  return 1",
+    "}",
+    "",
+    "# Remove files shipped by the previous release that no longer exist in this one",
+    "# (only files listed in .seip-release-files; never data, .env or uploads).",
+    'tar -tzf "$ARCHIVE_PATH" | sed -e "s#^\\./##" -e "/\\/$/d" -e "/^$/d" | sort -u > "$PRESERVE_DIR/.new-files"',
+    'if [ -f "$REMOTE_DIR/.seip-release-files" ]; then',
+    '  sort -u "$REMOTE_DIR/.seip-release-files" > "$PRESERVE_DIR/.old-files"',
+    '  comm -23 "$PRESERVE_DIR/.old-files" "$PRESERVE_DIR/.new-files" | while IFS= read -r stale; do',
+    '    case "$stale" in ""|/*|..|../*|*/..|*/../*) continue ;; esac',
+    '    if ! is_preserved "$stale"; then rm -f "$REMOTE_DIR/$stale"; fi',
+    "  done",
+    "fi",
     "",
     'for item in .env .env.local .env.production .env.production.local database logs; do',
     '  if [ -e "$REMOTE_DIR/$item" ]; then',
@@ -131,7 +292,14 @@ export function buildRemoteDeployScript({
     "# 3. Extract uploaded package directly into $REMOTE_DIR",
     'echo "[1/5] Extrayendo paquete en $REMOTE_DIR..."',
     'rm -rf "$REMOTE_DIR/.next"',
-    'tar -xzf "$ARCHIVE_PATH" -C "$REMOTE_DIR"',
+    "# Ignore owner/permissions stored in the archive (Windows tar stores 0777/0666) and keep $REMOTE_DIR metadata.",
+    "if tar --version 2>/dev/null | grep -q 'GNU tar'; then",
+    '  tar -xzf "$ARCHIVE_PATH" -C "$REMOTE_DIR" --no-same-owner --no-same-permissions --no-overwrite-dir',
+    "else",
+    '  tar -xzf "$ARCHIVE_PATH" -C "$REMOTE_DIR" -o',
+    "fi",
+    'chmod go-w "$REMOTE_DIR" 2>/dev/null || true',
+    'cp "$PRESERVE_DIR/.new-files" "$REMOTE_DIR/.seip-release-files"',
     "",
     "# Restore persistent production data (never overwrite existing .env / DB / uploads)",
     'for item in .env .env.local .env.production .env.production.local database logs; do',
@@ -146,6 +314,17 @@ export function buildRemoteDeployScript({
     '  cp -a "$PRESERVE_DIR/public/uploads" "$REMOTE_DIR/public/uploads"',
     "fi",
     'mkdir -p "$REMOTE_DIR/logs" "$REMOTE_DIR/database" "$REMOTE_DIR/public"',
+    "# Shipped migrations/seeds live in .seip-release/ so restoring database/ never hides them.",
+    'for sub in migrations seeds; do',
+    '  if [ -d "$REMOTE_DIR/.seip-release/$sub" ]; then',
+    '    mkdir -p "$REMOTE_DIR/database/$sub"',
+    '    cp -a "$REMOTE_DIR/.seip-release/$sub/." "$REMOTE_DIR/database/$sub/"',
+    "  fi",
+    "done",
+    "# Compiled Go Route Handlers must be executable (Windows tar drops the exec bit).",
+    'if [ -d "$REMOTE_DIR/.next/server" ]; then',
+    "  find \"$REMOTE_DIR/.next/server\" -maxdepth 1 -type f -name 'go-routes-*' -exec chmod 755 {} + 2>/dev/null || true",
+    "fi",
     "",
     'cd "$REMOTE_DIR"',
     "",
@@ -163,6 +342,37 @@ export function buildRemoteDeployScript({
     "  else",
     '    echo "  Build standalone detectado (node_modules incluido), omitiendo npm install completo."',
     "  fi",
+    "fi",
+    "# Native addons packed on Windows/macOS are reinstalled for this Linux VPS (sharp, better-sqlite3, bcrypt...).",
+    'if [ -n "$NATIVE_PKGS" ] && [ "$BUILD_MODE" = "standalone" ]; then',
+    '  if [ "$RUN_NPM_INSTALL" = "1" ]; then',
+    '    echo "  Reinstalando módulos nativos para Linux: $NATIVE_PKGS"',
+    '    NATIVE_TMP="$(mktemp -d)"',
+    '    ( cd "$NATIVE_TMP" && npm init -y >/dev/null 2>&1 && npm install --omit=dev --no-audit --no-fund --no-package-lock $NATIVE_PKGS )',
+    '    mkdir -p "$REMOTE_DIR/node_modules"',
+    '    cp -a "$NATIVE_TMP/node_modules/." "$REMOTE_DIR/node_modules/"',
+    '    rm -rf "$NATIVE_TMP"',
+    '    NATIVE_TMP=""',
+    "  else",
+    '    echo "  [WARN] --no-npm-install activo: omite reinstalar módulos nativos ($NATIVE_PKGS)."',
+    "  fi",
+    "fi",
+    "",
+    "# Apply pending SQL migrations (database/migrations) with the bundled @seip/nextjs CLI",
+    'SEIP_CLI="$REMOTE_DIR/node_modules/@seip/nextjs/bin/cli.js"',
+    'if [ "$RUN_MIGRATIONS" = "1" ] && [ -d "$REMOTE_DIR/database/migrations" ]; then',
+    '  if [ -f "$SEIP_CLI" ]; then',
+    '    echo "  Ejecutando migraciones pendientes..."',
+    '    node "$SEIP_CLI" migrate',
+    "  else",
+    '    echo "[WARN] No se encontró $SEIP_CLI; ejecuta las migraciones manualmente."',
+    "  fi",
+    "fi",
+    'if [ -f "$SEIP_CLI" ]; then',
+    '  echo "  CLI disponible en la VPS: cd $REMOTE_DIR && node node_modules/@seip/nextjs/bin/cli.js admin --user-only --user <email>"',
+    "fi",
+    'if [ ! -f "$REMOTE_DIR/.env" ] && [ ! -f "$REMOTE_DIR/.env.production" ]; then',
+    '  echo "[WARN] No existe $REMOTE_DIR/.env: créalo (cp .env.example .env) con JWT_SECRET de producción y recarga con pm2 reload ecosystem.config.cjs --update-env"',
     "fi",
     "",
     "# 5. Verify PM2 & start/reload ecosystem.config.cjs",
@@ -188,6 +398,13 @@ export function buildRemoteDeployScript({
     "",
     "# 6. Optional Nginx setup (handles existing site file cleanly)",
     'if [ "$USE_NGINX" = "1" ]; then',
+    '  NGINX_SRC="$REMOTE_DIR/nginx.conf"',
+    "  # First deploy with --ssl: the Let's Encrypt files do not exist yet, so start with the HTTP config",
+    "  # (certbot --nginx adds the SSL server block afterwards).",
+    '  if [ -n "$SSL_CERT_PATH" ] && [ -f "$REMOTE_DIR/nginx.http.conf" ] && ! $SUDO test -f "$SSL_CERT_PATH"; then',
+    '    echo "  [INFO] $SSL_CERT_PATH aún no existe: usando nginx.http.conf hasta que Certbot emita el certificado."',
+    '    NGINX_SRC="$REMOTE_DIR/nginx.http.conf"',
+    "  fi",
     '  echo "[4/5] Configurando Nginx para $DOMAIN..."',
     "  if ! command -v nginx >/dev/null 2>&1; then",
     '    echo "[WARN] Nginx no está instalado en esta VPS. Archivo guardado en $REMOTE_DIR/nginx.conf"',
@@ -212,7 +429,7 @@ export function buildRemoteDeployScript({
     '      if [ "$ACTION" = "update" ]; then',
     '        BACKUP="${SITE_AVAIL}.bak.$(date +%Y%m%d%H%M%S)"',
     '        $SUDO cp "$SITE_AVAIL" "$BACKUP"',
-    '        $SUDO cp "$REMOTE_DIR/nginx.conf" "$SITE_AVAIL"',
+    '        $SUDO cp "$NGINX_SRC" "$SITE_AVAIL"',
     '        echo "  Backup guardado en $BACKUP"',
     '        if ! $SUDO nginx -t; then',
     '          echo "[ERROR] nginx -t falló. Restaurando backup..." >&2',
@@ -227,7 +444,7 @@ export function buildRemoteDeployScript({
     '        $SUDO nginx -t',
     "      fi",
     "    else",
-    '      $SUDO cp "$REMOTE_DIR/nginx.conf" "$SITE_AVAIL"',
+    '      $SUDO cp "$NGINX_SRC" "$SITE_AVAIL"',
     '      $SUDO ln -sf "$SITE_AVAIL" "$SITE_ENABLED"',
     '      $SUDO nginx -t',
     "    fi",
@@ -297,12 +514,28 @@ export function packDeployRelease(options = {}) {
   if ((options.build || !fs.existsSync(nextDir)) && !options.skipBuild) {
     if (pkg.scripts?.build) {
       log(colors.cyan("[DEPLOY] Ejecutando `npm run build`..."));
-      const buildCmd = process.platform === "win32" ? "npm.cmd" : "npm";
-      const res = spawnSync(buildCmd, ["run", "build"], { cwd, stdio: options.silent ? "pipe" : "inherit" });
+      // npm is a .cmd shim on Windows: since Node 20 it can only be spawned through a shell (EINVAL otherwise).
+      const res = spawnSync("npm", ["run", "build"], {
+        cwd,
+        stdio: options.silent ? "pipe" : "inherit",
+        shell: process.platform === "win32",
+      });
       if (res.status !== 0) {
-        throw new Error("[DEPLOY ERROR] `npm run build` falló. Corrige los errores antes de empaquetar.");
+        const reason = res.error ? ` (${res.error.code || res.error.message})` : "";
+        throw new Error(`[DEPLOY ERROR] \`npm run build\` falló${reason}. Corrige los errores antes de empaquetar.`);
       }
     }
+  }
+
+  // Go Route Handlers are compiled for the build OS only (Next.js does not support cross-compilation).
+  const foreignGo = findForeignGoBinaries(nextDir);
+  if (foreignGo.length > 0 && !options.allowForeignBinaries) {
+    throw new Error(
+      `[DEPLOY ERROR] El build contiene Go Route Handlers compilados para ${process.platform} (${foreignGo.join(", ")}), ` +
+        "que no se ejecutan en una VPS Linux y Next.js no soporta compilación cruzada. " +
+        "Haz el build en Linux (por ejemplo dentro de WSL: `wsl npx seip deploy --build` con node_modules instalados en WSL) " +
+        "o usa --allow-foreign-binaries si tu VPS no es Linux."
+    );
   }
 
   const standaloneDir = path.join(cwd, ".next", "standalone");
@@ -313,7 +546,8 @@ export function packDeployRelease(options = {}) {
   fs.mkdirSync(versionDir, { recursive: true });
 
   if (hasStandalone) {
-    copyFiltered(standaloneDir, versionDir, ["database", "logs", "deploy"]);
+    // excludeRootEnv: Next.js copies .env / .env.production into .next/standalone; ship them only with --include-env.
+    copyFiltered(standaloneDir, versionDir, ["database", "logs", "deploy"], { excludeRootEnv: true });
     const staticSrc = path.join(cwd, ".next", "static");
     if (fs.existsSync(staticSrc)) {
       copyFiltered(staticSrc, path.join(versionDir, ".next", "static"));
@@ -327,6 +561,31 @@ export function packDeployRelease(options = {}) {
       if (fs.existsSync(full)) {
         fs.copyFileSync(full, path.join(versionDir, file));
       }
+    }
+  }
+
+  let nativeModules = { removed: [], reinstall: [] };
+  if (hasStandalone) {
+    // Ship the complete (zero-dependency) @seip/nextjs package so `migrate` / `admin` can run on the VPS:
+    // the standalone trace only contains the runtime files the app imports.
+    const seipDest = path.join(versionDir, "node_modules", "@seip", "nextjs");
+    for (const entry of ["package.json", "index.js", "index.d.ts", "bin", "core"]) {
+      const src = path.join(PACKAGE_ROOT, entry);
+      if (!fs.existsSync(src)) continue;
+      fs.rmSync(path.join(seipDest, entry), { recursive: true, force: true });
+      copyFiltered(src, path.join(seipDest, entry));
+    }
+    nativeModules = prepareNativeModulesForLinux(versionDir, { platform: options.platform || process.platform });
+    if (nativeModules.reinstall.length > 0) {
+      log(colors.gray(`  Módulos nativos que se reinstalarán para Linux en la VPS: ${nativeModules.reinstall.join(", ")}`));
+    }
+  }
+
+  // SQL migrations / seeds are shipped outside database/ (which is preserved on the VPS) and applied remotely.
+  for (const sub of ["migrations", "seeds"]) {
+    const src = path.join(cwd, "database", sub);
+    if (fs.existsSync(src)) {
+      copyFiltered(src, path.join(versionDir, ".seip-release", sub));
     }
   }
 
@@ -387,6 +646,22 @@ export function packDeployRelease(options = {}) {
     includeWww: options.www !== undefined ? Boolean(options.www) : undefined,
   });
   fs.writeFileSync(path.join(versionDir, "nginx.conf"), nginxBuilt.nginxConf, "utf8");
+  let sslCertPath = "";
+  if (options.ssl) {
+    // HTTP-only variant used on the first deploy, before Certbot has issued the certificate.
+    const httpBuilt = buildNginxConfig({
+      domain,
+      port: Number(port),
+      projectRoot: remoteDir,
+      withWs,
+      wsPort: Number(env.WS_PORT || 3001),
+      wsPath: env.WS_PATH || "/ws",
+      withSsl: false,
+      includeWww: options.www !== undefined ? Boolean(options.www) : undefined,
+    });
+    fs.writeFileSync(path.join(versionDir, "nginx.http.conf"), httpBuilt.nginxConf, "utf8");
+    sslCertPath = `/etc/letsencrypt/live/${nginxBuilt.domain}/fullchain.pem`;
+  }
 
   // Write manifest
   const manifest = {
@@ -399,6 +674,7 @@ export function packDeployRelease(options = {}) {
     remoteDir,
     publicRoot: nginxBuilt.publicRoot,
     withWs,
+    nativeReinstall: nativeModules.reinstall,
     createdAt: new Date().toISOString(),
   };
   fs.writeFileSync(path.join(versionDir, "deploy-manifest.json"), JSON.stringify(manifest, null, 2) + "\n", "utf8");
@@ -409,8 +685,9 @@ export function packDeployRelease(options = {}) {
   let archiveCreated = false;
   if (options.archive !== false) {
     fs.rmSync(archivePath, { force: true });
-    const tarRes = spawnSync("tar", ["-czf", archivePath, "-C", versionDir, "."], {
-      cwd,
+    // Relative paths only: GNU tar (Git Bash / MSYS) treats "C:\\..." as a remote "host:path" archive.
+    const tarRes = spawnSync("tar", ["-czf", archiveName, "-C", version, "."], {
+      cwd: deployRoot,
       stdio: "pipe",
     });
     archiveCreated = tarRes.status === 0 && fs.existsSync(archivePath);
@@ -432,6 +709,8 @@ export function packDeployRelease(options = {}) {
     versionDir,
     archiveName,
     archivePath: archiveCreated ? archivePath : null,
+    nativeReinstall: nativeModules.reinstall,
+    sslCertPath,
     manifest,
   };
 }
@@ -523,11 +802,15 @@ export async function runDeploy(options = {}) {
       includeEnv,
     });
 
+    // Non-interactive runs (--yes / CI) without any known host only package the release.
+    const knownHost = Boolean(options.host || saved.host);
     const shouldUpload = options.packOnly
       ? false
       : options.upload || (options.host && options.user)
         ? true
-        : await askYesNo("\n¿Subir y desplegar ahora en la VPS por SSH/SCP?", true);
+        : !interactive && !knownHost
+          ? false
+          : await askYesNo("\n¿Subir y desplegar ahora en la VPS por SSH/SCP?", true);
 
     if (!shouldUpload) {
       log(colors.cyan(`\n[INFO] Paquete listo en deploy/${packed.version}/. Puedes subirlo manualmente o volver a ejecutar \`npx seip deploy --upload\`.\n`));
@@ -585,6 +868,9 @@ export async function runDeploy(options = {}) {
       certbotDomains: packed.certbotDomains,
       runNpmInstall: options.npmInstall !== false,
       startPm2: options.pm2 !== false,
+      nativeReinstall: packed.nativeReinstall,
+      runMigrations: options.migrate !== false,
+      sslCertPath: packed.sslCertPath,
     });
 
     const remoteScriptLocalPath = path.join(packed.versionDir, "remote-deploy.sh");

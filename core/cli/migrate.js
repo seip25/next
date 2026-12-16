@@ -388,6 +388,53 @@ export async function ensureMigrationsTable(db) {
   await db.query(ddl);
 }
 
+/**
+ * Creates the table of a built-in model (users/admins created by `make:auth` / `admin`) through a
+ * tracked migration file instead of raw DDL, so the same schema can be recreated on the VPS with
+ * `seip migrate` (the deploy runs it automatically). Idempotent: reuses an existing migration
+ * that already creates the table and only records it when it is not yet applied.
+ *
+ * @param {any} db - Initialized Database instance.
+ * @param {any} ModelClass - Model with static `table` and `toDDL(dialect)`.
+ * @param {{ cwd?: string }} [options]
+ * @returns {Promise<{ file: string, created: boolean }>}
+ */
+export async function ensureModelMigration(db, ModelClass, options = {}) {
+  const cwd = path.resolve(options.cwd || process.cwd());
+  const migrationsDir = path.join(cwd, "database", "migrations");
+  fs.mkdirSync(migrationsDir, { recursive: true });
+
+  const table = ModelClass.table;
+  const ddl = ModelClass.toDDL(db.type);
+  const tableRe = new RegExp(`CREATE\\s+TABLE\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?["\`]?${table}["\`]?\\s*\\(`, "i");
+
+  let file = fs
+    .readdirSync(migrationsDir)
+    .filter((f) => f.endsWith(".sql"))
+    .sort()
+    .find((f) => tableRe.test(splitMigrationSections(fs.readFileSync(path.join(migrationsDir, f), "utf8")).up));
+
+  let created = false;
+  if (!file) {
+    const filePath = uniquePath(migrationsDir, `${getTimestamp()}_create_${table}.sql`);
+    file = path.basename(filePath);
+    const template = `-- =============================================================\n-- Migration: create_${table}\n-- Driver: ${db.type}\n-- Created: ${new Date().toISOString()}\n-- =============================================================\n\n-- Up\n${ddl}\n\n-- Down\nDROP TABLE IF EXISTS ${table};\n`;
+    fs.writeFileSync(filePath, template, "utf-8");
+    created = true;
+  }
+
+  // CREATE TABLE IF NOT EXISTS is safe on databases where the table already exists.
+  await db.query(ddl);
+  await ensureMigrationsTable(db);
+  const applied = await db.query("SELECT name FROM _seip_migrations WHERE name = ?", [file], { return_row: true });
+  if (!applied) {
+    const maxBatchRow = await db.query("SELECT MAX(batch) as max_batch FROM _seip_migrations", [], { return_row: true });
+    const batch = ((maxBatchRow && maxBatchRow.max_batch) || 0) + 1;
+    await db.query("INSERT INTO _seip_migrations (name, batch) VALUES (?, ?)", [file, batch]);
+  }
+  return { file, created };
+}
+
 export async function makeMigration(name, modelName = null, autoRun = false) {
   const migrationsDir = path.resolve(process.cwd(), "database/migrations");
   if (!fs.existsSync(migrationsDir)) {

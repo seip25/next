@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { cn } from "./utils";
 
 const STORAGE_KEY = "seip-ui-theme";
+const THEME_EVENT = "seip-theme-change";
 
 /**
  * Inline anti-FOUC script to put inside `<head>` of `app/layout.js`:
@@ -60,12 +61,20 @@ export function useTheme(storageKey = STORAGE_KEY) {
       applyThemeAttribute(next);
       setResolved(computeResolved(next));
     };
+    const onThemeEvent = (e) => {
+      if (e.detail?.storageKey !== storageKey) return;
+      const next = e.detail?.mode === "dark" || e.detail?.mode === "light" ? e.detail.mode : "system";
+      setThemeState(next);
+      setResolved(computeResolved(next));
+    };
 
     mq?.addEventListener?.("change", onMq);
     window.addEventListener("storage", onStorage);
+    window.addEventListener(THEME_EVENT, onThemeEvent);
     return () => {
       mq?.removeEventListener?.("change", onMq);
       window.removeEventListener("storage", onStorage);
+      window.removeEventListener(THEME_EVENT, onThemeEvent);
     };
   }, [storageKey, computeResolved]);
 
@@ -78,6 +87,9 @@ export function useTheme(storageKey = STORAGE_KEY) {
       try {
         if (mode === "system") localStorage.removeItem(storageKey);
         else localStorage.setItem(storageKey, mode);
+      } catch {}
+      try {
+        window.dispatchEvent(new CustomEvent(THEME_EVENT, { detail: { storageKey, mode } }));
       } catch {}
     },
     [storageKey, computeResolved]

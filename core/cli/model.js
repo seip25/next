@@ -47,7 +47,7 @@ export function makeModel(name, customDir = null) {
   const filePath = path.join(modelsDir, filename);
 
   if (fs.existsSync(filePath)) {
-    console.log(colors.yellow(`[WARN] Model file already exists at ${path.relative(process.cwd(), filePath)}`));
+    console.log(colors.yellow(`[WARN] Model file already exists at ${path.relative(process.cwd(), filePath).split(path.sep).join("/")}`));
     return;
   }
 
@@ -71,7 +71,7 @@ export default class ${cleanName} extends Model {
 `;
 
   fs.writeFileSync(filePath, template, "utf-8");
-  console.log(colors.green(`[OK] Model created: ${path.relative(process.cwd(), filePath)}`));
+  console.log(colors.green(`[OK] Model created: ${path.relative(process.cwd(), filePath).split(path.sep).join("/")}`));
 }
 
 const isMain = process.argv[1] && (

@@ -75,10 +75,10 @@ function copyTemplateFile(srcName, destPath, replacements = {}, force = false, c
   }
   fs.mkdirSync(path.dirname(destPath), { recursive: true });
   if (fs.existsSync(destPath) && !force) {
-    return { status: "skipped", path: path.relative(cwd, destPath) };
+    return { status: "skipped", path: path.relative(cwd, destPath).split(path.sep).join("/") };
   }
   fs.writeFileSync(destPath, content, "utf8");
-  return { status: "copied", path: path.relative(cwd, destPath) };
+  return { status: "copied", path: path.relative(cwd, destPath).split(path.sep).join("/") };
 }
 
 function sanitizeRouteSegments(raw) {
@@ -304,6 +304,40 @@ func parsePositiveInt(raw string, fallback, max int) int {
 }
 
 /**
+ * Enables `experimental.goRoutes` in next.config.* (without it `next build` fails with
+ * "route.go requires experimental.goRoutes: true"). Returns "patched" | "already" | "manual".
+ */
+export function ensureGoRoutesConfig(cwd) {
+  const candidates = ["next.config.mjs", "next.config.ts", "next.config.js"];
+  const existing = candidates.map((c) => path.join(cwd, c)).find((p) => fs.existsSync(p));
+  if (!existing) {
+    fs.writeFileSync(
+      path.join(cwd, "next.config.mjs"),
+      `/** @type {import('next').NextConfig} */\nconst nextConfig = {\n  output: "standalone",\n  experimental: { goRoutes: true },\n};\n\nexport default nextConfig;\n`,
+      "utf8"
+    );
+    return { status: "patched", file: "next.config.mjs" };
+  }
+  const file = path.basename(existing);
+  const content = fs.readFileSync(existing, "utf8");
+  if (/goRoutes\s*:\s*true/.test(content)) return { status: "already", file };
+  if (/goRoutes\s*:/.test(content)) return { status: "manual", file };
+
+  let patched = content;
+  if (/experimental\s*:\s*\{/.test(content)) {
+    patched = content.replace(/(experimental\s*:\s*\{)/, "$1 goRoutes: true,");
+  } else {
+    patched = content.replace(
+      /(const\s+nextConfig(?:\s*:\s*NextConfig)?\s*=\s*\{)/,
+      "$1\n  experimental: { goRoutes: true },"
+    );
+  }
+  if (patched === content) return { status: "manual", file };
+  fs.writeFileSync(existing, patched, "utf8");
+  return { status: "patched", file };
+}
+
+/**
  * Scaffolds Go Route Handlers (`route.go` for Next.js 16.5+ `experimental.goRoutes`)
  * and the `internal/seip` Go package (Auth compatible with @seip/nextjs, SSE Hub, and OS metrics).
  *
@@ -349,11 +383,11 @@ export async function makeGo(subcommand = "init", target = null, options = {}) {
     const info = await resolveModelInfo(cwd, target);
     const routeDest = path.join(appDir, "api", info.slug, "route.go");
     if (fs.existsSync(routeDest) && !force) {
-      skipped.push(path.relative(cwd, routeDest));
+      skipped.push(path.relative(cwd, routeDest).split(path.sep).join("/"));
     } else {
       fs.mkdirSync(path.dirname(routeDest), { recursive: true });
       fs.writeFileSync(routeDest, buildModelGoRoute({ moduleName, info }), "utf8");
-      copied.push(path.relative(cwd, routeDest));
+      copied.push(path.relative(cwd, routeDest).split(path.sep).join("/"));
     }
   } else {
     throw new Error(`[GO ERROR] Subcomando desconocido '${subcommand}'. Usa: init | sse <ruta> | model <Modelo>.`);
@@ -364,10 +398,16 @@ export async function makeGo(subcommand = "init", target = null, options = {}) {
   if (copied.length > 0) log(colors.gray(`  Copiados: ${copied.join(", ")}`));
   if (skipped.length > 0) log(colors.yellow(`  Ya existían (--force para reemplazar): ${skipped.join(", ")}`));
 
-  log(colors.bold("\nHabilita Go Route Handlers en next.config.mjs (Next.js 16.5+ con Turbopack y Go >= 1.24):"));
-  log(colors.gray("  export default { experimental: { goRoutes: true } };\n"));
+  const goConfig = ensureGoRoutesConfig(cwd);
+  if (goConfig.status === "patched") {
+    log(colors.gray(`  ${goConfig.file}: experimental.goRoutes habilitado`));
+  } else if (goConfig.status === "manual") {
+    log(colors.bold("\nHabilita Go Route Handlers en next.config (Next.js 16.5+ con Turbopack y Go >= 1.24):"));
+    log(colors.gray("  export default { experimental: { goRoutes: true } };"));
+  }
+  log(colors.yellow("  Nota: los route.go se compilan para el SO donde corres `next build`; para una VPS Linux haz el build en Linux/WSL.\n"));
 
-  return { moduleName, createdGoMod, appDir, internalDir, copied, skipped };
+  return { moduleName, createdGoMod, appDir, internalDir, copied, skipped, nextConfig: goConfig };
 }
 
 export default makeGo;

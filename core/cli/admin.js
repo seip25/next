@@ -7,6 +7,7 @@ import { Model } from "../model.js";
 import Hash from "../hash.js";
 import Otp from "../otp.js";
 import { makeUi } from "./ui.js";
+import { ensureModelMigration } from "./migrate.js";
 
 const TEMPLATE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "templates", "admin");
 
@@ -127,6 +128,8 @@ function createAdminCliModel(dbInstance) {
  * @param {string} [options.cwd=process.cwd()]
  * @param {any} [options.db]
  * @param {boolean} [options.silent=false]
+ * @param {boolean} [options.scaffold=true] - false (`--user-only`): only create/update the admin user,
+ *   without copying /admin templates or UI (e.g. on the VPS, where only the built app exists).
  */
 export async function setupAdmin(options = {}) {
   const cwd = path.resolve(options.cwd || process.cwd());
@@ -158,7 +161,16 @@ export async function setupAdmin(options = {}) {
   const skipped = [];
   const backedUp = [];
 
-  for (const [tplName, destPath] of fileTargets) {
+  let scaffold = options.scaffold !== false;
+  if (scaffold && !fs.existsSync(TEMPLATE_DIR)) {
+    if (options.user) {
+      scaffold = false;
+      log(colors.yellow("  [INFO] Plantillas /admin no presentes en este entorno; ejecutando en modo --user-only."));
+    } else {
+      throw new Error("[ADMIN ERROR] Plantillas /admin no disponibles en este entorno. Usa --user-only --user <email>.");
+    }
+  }
+  for (const [tplName, destPath] of scaffold ? fileTargets : []) {
     const raw = fs.readFileSync(path.join(TEMPLATE_DIR, tplName), "utf8");
     const uiImport = resolveImportSpecifier(destPath, uiDir, aliasRoot);
     const modelsImport = resolveImportSpecifier(destPath, modelsDir, aliasRoot);
@@ -183,12 +195,14 @@ export async function setupAdmin(options = {}) {
     copied.push(path.relative(cwd, destPath).split(path.sep).join("/"));
   }
 
-  const ui = makeUi(
-    ["datatable", "card", "badge", "button", "input", "select", "alert", "drawer", "theme-toggle", "provider"],
-    { cwd, dir: uiDir, silent: true }
-  );
+  const ui = scaffold
+    ? makeUi(
+        ["datatable", "card", "badge", "button", "input", "select", "alert", "drawer", "theme-toggle", "provider"],
+        { cwd, dir: uiDir, silent: true }
+      )
+    : { copied: [] };
 
-  log(colors.bold.green("\n[OK] Panel Admin instalado"));
+  if (scaffold) log(colors.bold.green("\n[OK] Panel Admin instalado"));
   if (copied.length > 0) log(colors.gray(`  Copiados (${copied.length}): ${copied.join(", ")}`));
   if (skipped.length > 0) log(colors.yellow(`  Ya existían (sin cambios, usa --force): ${skipped.length} archivos`));
   if (backedUp.length > 0) log(colors.gray(`  Respaldos (.bak): ${backedUp.join(", ")}`));
@@ -197,7 +211,9 @@ export async function setupAdmin(options = {}) {
   const dbInstance = options.db || database;
   const AdminModel = createAdminCliModel(dbInstance);
   await dbInstance.init();
-  await dbInstance.query(AdminModel.toDDL(dbInstance.type));
+  // Tracked migration (database/migrations/*_create_<table>.sql) so `seip migrate` recreates it on the VPS.
+  const tableMigration = await ensureModelMigration(dbInstance, AdminModel, { cwd });
+  if (tableMigration.created) log(colors.gray(`  Migración creada: database/migrations/${tableMigration.file}`));
 
   let adminRecord = null;
   let otpResult = null;

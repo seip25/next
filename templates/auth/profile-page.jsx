@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { cookies } from "next/headers";
 import { Auth } from "@seip/nextjs/auth";
 import User from "{{MODELS_IMPORT}}/user";
@@ -5,9 +6,17 @@ import ProfileClient from "./profile-client";
 
 const AUTH_COOKIE_KEY = "auth";
 
-export const dynamic = "force-dynamic";
+// Request data (cookies/params) is read inside <Suspense>: compatible with and without
+// `cacheComponents` (Next.js 16+), no `export const dynamic` needed.
+export default function ProfilePage() {
+  return (
+    <Suspense fallback={<div className="py-5 text-center small text-body-secondary">Cargando…</div>}>
+      <ProfileContent />
+    </Suspense>
+  );
+}
 
-export default async function ProfilePage() {
+async function ProfileContent() {
   const cookieStore = await cookies();
   const sessionUser = await Auth.requireAuth(cookieStore, {
     cookieKey: AUTH_COOKIE_KEY,

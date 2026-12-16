@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { Auth } from "@seip/nextjs/auth";
@@ -11,9 +12,17 @@ export const metadata = {
   robots: { index: false, follow: false },
 };
 
-export const dynamic = "force-dynamic";
+// Request data (cookies/params) is read inside <Suspense>: compatible with and without
+// `cacheComponents` (Next.js 16+), no `export const dynamic` needed.
+export default function DashboardLayout({ children }) {
+  return (
+    <Suspense fallback={<div className="min-vh-100" />}>
+      <DashboardLayoutContent>{children}</DashboardLayoutContent>
+    </Suspense>
+  );
+}
 
-export default async function DashboardLayout({ children }) {
+async function DashboardLayoutContent({ children }) {
   const cookieStore = await cookies();
   const sessionUser = await Auth.requireAuth(cookieStore, {
     cookieKey: AUTH_COOKIE_KEY,

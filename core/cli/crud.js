@@ -73,7 +73,7 @@ async function resolveTargetModel(cwd, target) {
     throw new Error("[CRUD ERROR] Debes indicar el nombre del modelo (ej: npx seip make:crud Product).");
   }
   if (!fs.existsSync(modelsDir)) {
-    throw new Error(`[CRUD ERROR] No se encontró la carpeta de modelos en ${path.relative(cwd, modelsDir)}.`);
+    throw new Error(`[CRUD ERROR] No se encontró la carpeta de modelos en ${path.relative(cwd, modelsDir).split(path.sep).join("/")}.`);
   }
 
   const files = fs
@@ -106,7 +106,7 @@ async function resolveTargetModel(cwd, target) {
     }
   }
 
-  throw new Error(`[CRUD ERROR] Modelo '${target}' no encontrado en ${path.relative(cwd, modelsDir)}.`);
+  throw new Error(`[CRUD ERROR] Modelo '${target}' no encontrado en ${path.relative(cwd, modelsDir).split(path.sep).join("/")}.`);
 }
 
 function buildFieldList(ModelClass) {
@@ -451,14 +451,24 @@ export default CrudTable;
 }
 
 function buildListPageFile({ modelImportStmt, uiImport, label, routePath, primaryKey }) {
-  return `import Link from "next/link";
+  return `import { Suspense } from "react";
+import Link from "next/link";
+import { connection } from "next/server";
 import { Button } from ${JSON.stringify(uiImport)};
 ${modelImportStmt}
 import CrudTable from "./table";
 
-export const dynamic = "force-dynamic";
+// Rendered per request (connection()) inside <Suspense>: works with and without \`cacheComponents\`.
+export default function CrudListPage() {
+  return (
+    <Suspense fallback={<div className="container py-5 text-center small text-body-secondary">Cargando…</div>}>
+      <CrudListContent />
+    </Suspense>
+  );
+}
 
-export default async function CrudListPage() {
+async function CrudListContent() {
+  await connection();
   const rows = await Model.all({ orderBy: { ${primaryKey}: "DESC" } });
   const plainRows = JSON.parse(JSON.stringify(rows || []));
 
@@ -484,8 +494,6 @@ export default async function CrudListPage() {
 function buildNewPageFile() {
   return `import CrudForm from "../form";
 
-export const dynamic = "force-dynamic";
-
 export default function NewItemPage() {
   return (
     <div className="container py-4" style={{ maxWidth: "56rem" }}>
@@ -500,13 +508,23 @@ function buildEditPageFile({ modelImportStmt, primaryKey, isIntPk }) {
   const idLookup = isIntPk
     ? `const lookupId = /^\\d+$/.test(String(rawId)) ? Number(rawId) : rawId;`
     : `const lookupId = rawId;`;
-  return `import { notFound } from "next/navigation";
+  return `import { Suspense } from "react";
+import { notFound } from "next/navigation";
+import { connection } from "next/server";
 ${modelImportStmt}
 import CrudForm from "../../form";
 
-export const dynamic = "force-dynamic";
+// Rendered per request (connection()) inside <Suspense>: works with and without \`cacheComponents\`.
+export default function EditItemPage({ params }) {
+  return (
+    <Suspense fallback={<div className="container py-5 text-center small text-body-secondary">Cargando…</div>}>
+      <EditItemContent params={params} />
+    </Suspense>
+  );
+}
 
-export default async function EditItemPage({ params }) {
+async function EditItemContent({ params }) {
+  await connection();
   const resolved = await params;
   const rawId = resolved?.id;
   if (!rawId) notFound();

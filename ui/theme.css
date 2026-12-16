@@ -30,6 +30,8 @@
 /* Bootstrap 5 + @seip/bootstrap-material form control refinements */
 .form-select {
   white-space: nowrap;
+  padding-inline-end: 2.25rem;
+  text-overflow: ellipsis;
 }
 .form-select::picker-icon {
   display: none;

@@ -1,12 +1,21 @@
+import { Suspense } from "react";
 import { cookies } from "next/headers";
 import { Auth } from "@seip/nextjs/auth";
 import { Logger } from "@seip/nextjs/logger";
 import LogsViewer from "./logs-viewer";
 import { ADMIN_COOKIE_KEY, ADMIN_ROLES } from "../admin.config";
 
-export const dynamic = "force-dynamic";
+// Request data (cookies/params) is read inside <Suspense>: compatible with and without
+// `cacheComponents` (Next.js 16+), no `export const dynamic` needed.
+export default function AdminLogsPage() {
+  return (
+    <Suspense fallback={<div className="py-5 text-center small text-body-secondary">Cargando…</div>}>
+      <AdminLogsContent />
+    </Suspense>
+  );
+}
 
-export default async function AdminLogsPage() {
+async function AdminLogsContent() {
   const cookieStore = await cookies();
   await Auth.requireRole(ADMIN_ROLES, cookieStore, {
     cookieKey: ADMIN_COOKIE_KEY,

@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { cookies } from "next/headers";
 import { Auth } from "@seip/nextjs/auth";
 import AdminShell from "./admin-shell";
@@ -9,7 +10,17 @@ export const metadata = {
   robots: { index: false, follow: false },
 };
 
-export default async function AdminLayout({ children }) {
+// Request data (cookies/params) is read inside <Suspense>: compatible with and without
+// `cacheComponents` (Next.js 16+), no `export const dynamic` needed.
+export default function AdminLayout({ children }) {
+  return (
+    <Suspense fallback={<div className="min-vh-100" />}>
+      <AdminLayoutContent>{children}</AdminLayoutContent>
+    </Suspense>
+  );
+}
+
+async function AdminLayoutContent({ children }) {
   const cookieStore = await cookies();
   const user = await Auth.user(cookieStore, ADMIN_COOKIE_KEY);
   const isAdmin = Boolean(user && Auth.hasRole(user, ADMIN_ROLES));

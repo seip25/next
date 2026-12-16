@@ -144,7 +144,7 @@ export function makeUi(names = [], options = {}) {
   }
   writeBarrel(targetDir);
 
-  const rel = path.relative(cwd, targetDir) || ".";
+  const rel = path.relative(cwd, targetDir).split(path.sep).join("/") || ".";
   log(colors.bold.green(`\n[OK] UI (Bootstrap 5.3 + @seip/bootstrap-material) en ./${rel}/`));
   if (copied.length) log(colors.gray(`  Copiados: ${copied.join(", ")}`));
   if (skipped.length) log(colors.yellow(`  Ya existían (no se tocaron, usa --force para reemplazar): ${skipped.join(", ")}`));
@@ -190,7 +190,7 @@ export function makeUi(names = [], options = {}) {
 
     if (changed) {
       fs.writeFileSync(globalCss, css, "utf8");
-      log(colors.gray(`  ${path.relative(cwd, globalCss)}: configurado Bootstrap 5.3 + @seip/bootstrap-material + theme.css`));
+      log(colors.gray(`  ${path.relative(cwd, globalCss).split(path.sep).join("/")}: configurado Bootstrap 5.3 + @seip/bootstrap-material + theme.css`));
     }
   } else {
     log(colors.yellow("\n[!] No encontré globals.css. En tu CSS global agrega:"));

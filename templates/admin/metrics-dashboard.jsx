@@ -246,7 +246,7 @@ export function MetricsDashboard({
       </div>
 
       <div className="row g-3">
-        <div className="col-12 col-lg-8">
+        <div className="col-12 col-xl-7">
           <Card className="h-100">
             <CardHeader title="Uso de recursos" description="Telemetría real del sistema donde corre la aplicación" />
             <CardBody className="d-flex flex-column gap-3">
@@ -269,7 +269,7 @@ export function MetricsDashboard({
           </Card>
         </div>
 
-        <div className="col-12 col-lg-4">
+        <div className="col-12 col-xl-5">
           <Card className="h-100">
             <CardHeader title="Entorno, BD y caché" />
             <CardBody className="d-flex flex-column gap-2 small">
@@ -327,8 +327,8 @@ export function MetricsDashboard({
                       Purgar todo
                     </Button>
                   </div>
-                  <div className="d-flex gap-2 align-items-center">
-                    <div className="flex-grow-1">
+                  <div className="d-flex flex-wrap gap-2 align-items-center">
+                    <div className="flex-grow-1" style={{ minWidth: "11rem" }}>
                       <Input
                         size="sm"
                         aria-label="Purgar tag de caché"

@@ -119,10 +119,10 @@ export async function runDoctor(options = {}) {
       record(
         "ui_theme",
         "warn",
-        `Tema UI encontrado (${path.relative(cwd, foundTheme)}), pero faltan: ${missingPkgs.join(", ")}`
+        `Tema UI encontrado (${path.relative(cwd, foundTheme).split(path.sep).join("/")}), pero faltan: ${missingPkgs.join(", ")}`
       );
     } else {
-      record("ui_theme", "ok", `Bootstrap 5 + @seip/bootstrap-material y ${path.relative(cwd, foundTheme)} listos`);
+      record("ui_theme", "ok", `Bootstrap 5 + @seip/bootstrap-material y ${path.relative(cwd, foundTheme).split(path.sep).join("/")} listos`);
     }
   } else {
     record("ui_theme", "warn", "No se detectó ui/theme.css (ejecuta `npx seip make:ui` o `npx seip init`)");
@@ -137,7 +137,7 @@ export async function runDoctor(options = {}) {
   ];
   const foundProxy = proxyCandidates.find((p) => fs.existsSync(p));
   if (foundProxy) {
-    record("proxy", "ok", `Proxy encontrado (${path.relative(cwd, foundProxy)})`);
+    record("proxy", "ok", `Proxy encontrado (${path.relative(cwd, foundProxy).split(path.sep).join("/")})`);
   } else {
     record("proxy", "warn", "No se encontró proxy.js/proxy.ts (opcional, creado automáticamente con `make:auth`)");
   }

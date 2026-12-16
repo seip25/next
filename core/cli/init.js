@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import colors from "../util/colors.js";
 import { makeUi } from "./ui.js";
@@ -134,9 +135,69 @@ function ensureLayoutHints(cwd, hasSrc) {
       `@import "bootstrap/dist/css/bootstrap.min.css";\n@import "@seip/bootstrap-material/css/min";\n@import "../ui/theme.css";\n`,
       "utf8"
     );
-    return { createdGlobals: true, path: path.relative(cwd, globalsPath) };
+    return { createdGlobals: true, path: path.relative(cwd, globalsPath).split(path.sep).join("/") };
   }
-  return { createdGlobals: false, path: path.relative(cwd, globalsPath) };
+  return { createdGlobals: false, path: path.relative(cwd, globalsPath).split(path.sep).join("/") };
+}
+
+/**
+ * Wires the UI kit into the root layout (UIProvider + anti-FOUC THEME_INIT_SCRIPT) when the layout
+ * still has the standard create-next-app shape. Returns "patched" | "already" | "missing" | "manual".
+ */
+function ensureRootLayout(cwd, hasSrc, uiDir) {
+  const appDir = path.join(cwd, hasSrc ? "src/app" : "app");
+  const layoutPath = ["layout.tsx", "layout.jsx", "layout.js"].map((f) => path.join(appDir, f)).find((p) => fs.existsSync(p));
+  if (!layoutPath) return { status: "missing" };
+  const content = fs.readFileSync(layoutPath, "utf8");
+  const file = path.relative(cwd, layoutPath).split(path.sep).join("/");
+  if (content.includes("UIProvider")) return { status: "already", file };
+
+  const bodyRe = /(<body[^>]*>)\s*\{children\}\s*(<\/body>)/;
+  if (!bodyRe.test(content) || !/<html\b/.test(content)) return { status: "manual", file };
+
+  let rel = path.relative(path.dirname(layoutPath), uiDir).split(path.sep).join("/");
+  if (!rel.startsWith(".")) rel = `./${rel}`;
+  const imports = `import { UIProvider } from "${rel}/provider";\nimport { THEME_INIT_SCRIPT } from "${rel}/theme-toggle";\n`;
+
+  let patched = content.replace(bodyRe, "$1\n        <UIProvider>{children}</UIProvider>\n      $2");
+  if (!/<head[\s>]/.test(patched)) {
+    patched = patched.replace(
+      /(\s*)<body/,
+      "$1<head>$1  <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />$1</head>$1<body"
+    );
+  } else if (!patched.includes("THEME_INIT_SCRIPT }}")) {
+    patched = patched.replace(/<head([^>]*)>/, '<head$1>\n        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />');
+  }
+  if (!/suppressHydrationWarning/.test(patched)) {
+    patched = patched.replace(/<html\b/, "<html suppressHydrationWarning");
+  }
+  const importRe = /^import\s+(?:[\s\S]*?\bfrom\s+)?["'][^"']+["']\s*;?[ \t]*(?:\r?\n|$)/gm;
+  const importMatches = [...patched.matchAll(importRe)];
+  if (importMatches.length > 0) {
+    const last = importMatches[importMatches.length - 1];
+    const at = last.index + last[0].length;
+    const prefix = last[0].endsWith("\n") ? "" : "\n";
+    patched = patched.slice(0, at) + prefix + imports + patched.slice(at);
+  } else {
+    patched = imports + patched;
+  }
+  fs.writeFileSync(layoutPath, patched, "utf8");
+  return { status: "patched", file };
+}
+
+/** Installs missing UI peer packages with the project's package manager. */
+function installPackages(cwd, packages, log) {
+  if (packages.length === 0) return true;
+  const manager = fs.existsSync(path.join(cwd, "pnpm-lock.yaml"))
+    ? "pnpm"
+    : fs.existsSync(path.join(cwd, "yarn.lock"))
+      ? "yarn"
+      : "npm";
+  const args = manager === "npm" ? ["install", ...packages] : ["add", ...packages];
+  log(colors.cyan(`  [..] Instalando ${packages.join(" ")} con ${manager}...`));
+  // Package managers are .cmd shims on Windows: they must be spawned through a shell.
+  const res = spawnSync(manager, args, { cwd, stdio: "inherit", shell: process.platform === "win32" });
+  return res.status === 0;
 }
 
 function ensureAgentGuides(cwd, appName, hasSrc, force = false) {
@@ -250,6 +311,7 @@ export async function runInit(options = {}) {
     "database/*.db-wal",
     "database/*.db-shm",
     "logs/",
+    "database/backups/",
     "deploy/",
     ".seip-deploy.json",
   ]);
@@ -260,8 +322,10 @@ export async function runInit(options = {}) {
 
   // 4. UI kit (Bootstrap 5.3 + @seip/bootstrap-material)
   let uiResult = null;
+  let layoutResult = null;
   if (options.ui !== false) {
     uiResult = makeUi([], { cwd, force, silent: true });
+    layoutResult = ensureRootLayout(cwd, hasSrc, uiResult.dir);
   }
 
   // 5. Optional scaffolds
@@ -309,27 +373,44 @@ export async function runInit(options = {}) {
   // 6. Summary
   log(colors.green(`  [OK] Entorno: ${envResult.created ? ".env creado con JWT_SECRET seguro" : envResult.updatedSecret ? ".env actualizado con JWT_SECRET" : ".env existente verificado"} (+ .env.example)`));
   log(colors.green(`  [OK] Next config: ${nextCfg.file} (${nextCfg.status})`));
-  log(colors.green(`  [OK] Carpetas base: ${path.relative(cwd, path.join(baseRoot, "models"))}, ${path.relative(cwd, path.join(baseRoot, "services"))}, database/, logs/`));
-  if (gitignoreUpdated) log(colors.green("  [OK] .gitignore actualizado (.env, database/*.db, logs/, deploy/)"));
-  if (uiResult) log(colors.green(`  [OK] UI Kit Bootstrap Material copiado en ${path.relative(cwd, uiResult.dir)} (${uiResult.copied.length} archivos)`));
+  const relPosix = (p) => path.relative(cwd, p).split(path.sep).join("/");
+  log(colors.green(`  [OK] Carpetas base: ${relPosix(path.join(baseRoot, "models"))}, ${relPosix(path.join(baseRoot, "services"))}, database/, logs/`));
+  if (gitignoreUpdated) log(colors.green("  [OK] .gitignore actualizado (.env, database/*.db, database/backups/, logs/, deploy/)"));
+  if (uiResult) log(colors.green(`  [OK] UI Kit Bootstrap Material copiado en ${relPosix(uiResult.dir)} (${uiResult.copied.length} archivos)`));
   if (authResult) log(colors.green(`  [OK] Auth instalado (/auth/* + /dashboard/* + proxy.${authResult.proxyExt || "js"})`));
   if (adminResult) log(colors.green("  [OK] Panel Admin instalado (/admin + métricas + caché + logs)"));
   if (seoCreated) log(colors.green("  [OK] SEO (sitemap.xml + robots.txt) generado"));
   if (desktopCreated) log(colors.green("  [OK] Desktop (Electron + route sync) generado en desktop/"));
   if (agentFiles.length > 0) log(colors.green(`  [OK] Guías IA creadas: ${agentFiles.join(", ")}`));
 
+  if (layoutResult?.status === "patched") log(colors.green(`  [OK] Layout: ${layoutResult.file} con <UIProvider> + THEME_INIT_SCRIPT`));
+
   const deps = { ...pkg.dependencies, ...pkg.devDependencies };
-  const missingPkgs = [];
-  if (!deps.bootstrap) missingPkgs.push("bootstrap");
-  if (!deps["@seip/bootstrap-material"]) missingPkgs.push("@seip/bootstrap-material");
+  let missingPkgs = [];
+  if (options.ui !== false) {
+    // globals.css imports these packages: without them `next build` fails with "Module not found".
+    if (!deps.bootstrap) missingPkgs.push("bootstrap");
+    if (!deps["@seip/bootstrap-material"]) missingPkgs.push("@seip/bootstrap-material");
+    if (missingPkgs.length > 0 && options.install === true) {
+      if (installPackages(cwd, missingPkgs, log)) {
+        log(colors.green(`  [OK] Dependencias UI instaladas: ${missingPkgs.join(", ")}`));
+        missingPkgs = [];
+      } else {
+        log(colors.red("  [ERROR] No se pudieron instalar las dependencias UI automáticamente."));
+      }
+    }
+  }
 
   log(colors.bold("\nSiguientes pasos:"));
+  let nextStep = 1;
   if (missingPkgs.length > 0) {
-    log(colors.yellow(`  1. Instala Bootstrap Material:`));
+    log(colors.yellow(`  ${nextStep++}. Instala Bootstrap Material (requerido para compilar globals.css):`));
     log(colors.white(`     npm install ${missingPkgs.join(" ")}`));
   }
-  log(colors.white("  2. En app/layout.js importa globals.css y envuelve con <UIProvider> + THEME_INIT_SCRIPT."));
-  log(colors.white("  3. Comandos útiles:"));
+  if (layoutResult && layoutResult.status !== "patched" && layoutResult.status !== "already") {
+    log(colors.white(`  ${nextStep++}. En app/layout.js importa globals.css y envuelve con <UIProvider> + THEME_INIT_SCRIPT.`));
+  }
+  log(colors.white(`  ${nextStep}. Comandos útiles:`));
   log(colors.gray("     npx seip make:auth          # /auth/* + /dashboard/* + 2FA"));
   log(colors.gray("     npx seip admin --user ...   # Panel /admin con 2FA QR en terminal"));
   log(colors.gray("     npx seip make:model Product # Modelo ORM + migración automática"));
@@ -341,6 +422,7 @@ export async function runInit(options = {}) {
     env: envResult,
     nextConfig: nextCfg,
     globals,
+    layout: layoutResult,
     gitignoreUpdated,
     ui: uiResult,
     auth: authResult,

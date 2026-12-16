@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { Auth } from "@seip/nextjs/auth";
@@ -8,9 +9,17 @@ import { Card, CardBody, CardFooter, buttonClasses } from "{{UI_IMPORT}}";
 import MetricsDashboard from "./metrics-dashboard";
 import { ADMIN_COOKIE_KEY, ADMIN_ROLES, adminRegistry } from "./admin.config";
 
-export const dynamic = "force-dynamic";
+// Request data (cookies/params) is read inside <Suspense>: compatible with and without
+// `cacheComponents` (Next.js 16+), no `export const dynamic` needed.
+export default function AdminDashboardPage() {
+  return (
+    <Suspense fallback={<div className="py-5 text-center small text-body-secondary">Cargando…</div>}>
+      <AdminDashboardContent />
+    </Suspense>
+  );
+}
 
-export default async function AdminDashboardPage() {
+async function AdminDashboardContent() {
   const cookieStore = await cookies();
   await Auth.requireRole(ADMIN_ROLES, cookieStore, {
     cookieKey: ADMIN_COOKIE_KEY,

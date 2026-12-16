@@ -69,6 +69,10 @@ const BOOLEAN_FLAGS = [
   "no-certbot",
   "no-pm2",
   "no-npm-install",
+  "no-migrate",
+  "no-install",
+  "user-only",
+  "allow-foreign-binaries",
 ];
 
 const { command, positional, flags } = parseArgs(process.argv.slice(2), {
@@ -82,7 +86,7 @@ function showHelp() {
 
   console.log(colors.bold("Comandos disponibles:\n"));
 
-  console.log(colors.green("  init [--auth --admin --agents]") + colors.gray(" Inicializa Next.js (.env, standalone, Bootstrap Material, AGENTS.md/skills)"));
+  console.log(colors.green("  init [--auth --admin --agents]") + colors.gray(" Inicializa Next.js (.env, standalone, instala Bootstrap Material salvo --no-install, AGENTS.md/skills)"));
   console.log(colors.green("  make:model <Name> [--dir] ") + colors.gray("Crea un modelo en src/models o app/models"));
   console.log(colors.green("  make:migration [name]     ") + colors.gray("Genera migración SQL comparando modelos con la BD"));
   console.log(colors.green("  migrate                   ") + colors.gray("Ejecuta migraciones pendientes"));
@@ -90,7 +94,7 @@ function showHelp() {
   console.log(colors.green("  migrate:rollback          ") + colors.gray("Revierte el último lote de migraciones"));
   console.log(colors.green("  make:seed <name>          ") + colors.gray("Crea un archivo de seed en database/seeds/"));
   console.log(colors.green("  seed [--force]            ") + colors.gray("Ejecuta los seeds pendientes (--force re-ejecuta todos)"));
-  console.log(colors.green("  admin [--user --password] ") + colors.gray("Instala Panel Admin y crea usuario (2FA activo por defecto, --no-2fa)"));
+  console.log(colors.green("  admin [--user --password] ") + colors.gray("Instala Panel Admin y crea usuario (2FA por defecto, --no-2fa, --user-only en la VPS)"));
   console.log(colors.green("  make:auth [--better-auth] ") + colors.gray("Scaffold Auth en /auth/* + /dashboard/* (login, register, reset, profile 2FA, proxy)"));
   console.log(colors.green("  make:crud <Model> [--auth]") + colors.gray("Genera CRUD completo (actions, form, DataTable, list/new/edit) para un Modelo"));
   console.log(colors.green("  make:go [init|sse|model]  ") + colors.gray("Scaffold de route.go (Next.js 16.5+: auth, cache, SSE, métricas, webhooks)"));
@@ -123,6 +127,7 @@ async function run() {
         name: typeof flags.name === "string" ? flags.name : undefined,
         port: typeof flags.port === "string" ? flags.port : undefined,
         ui: !flags["no-ui"],
+        install: !flags["no-install"],
         auth: Boolean(flags.auth),
         admin: Boolean(flags.admin),
         adminUser: typeof flags.user === "string" ? flags.user : undefined,
@@ -161,6 +166,8 @@ async function run() {
         certbot: flags["no-certbot"] ? false : flags.certbot ? true : undefined,
         pm2: !flags["no-pm2"],
         npmInstall: !flags["no-npm-install"],
+        migrate: !flags["no-migrate"],
+        allowForeignBinaries: Boolean(flags["allow-foreign-binaries"]),
         yes: autoYes,
       });
       break;
@@ -205,6 +212,7 @@ async function run() {
         issuer: typeof flags.issuer === "string" ? flags.issuer : undefined,
         dir: customDir || undefined,
         force: Boolean(flags.force),
+        scaffold: !flags["user-only"],
       });
       break;
     }

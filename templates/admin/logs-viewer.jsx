@@ -137,7 +137,7 @@ export function LogsViewer({ initialLogs }) {
         />
         <CardBody className="d-flex flex-column gap-3">
           <div className="row g-2 align-items-end">
-            <div className="col-12 col-sm-6 col-lg-2">
+            <div className="col-12 col-md-4">
               <Select
                 size="sm"
                 aria-label="Filtrar por fecha"
@@ -150,7 +150,7 @@ export function LogsViewer({ initialLogs }) {
                 }}
               />
             </div>
-            <div className="col-12 col-sm-6 col-lg-2">
+            <div className="col-12 col-md-4">
               <Select
                 size="sm"
                 aria-label="Filtrar por tipo"
@@ -163,7 +163,7 @@ export function LogsViewer({ initialLogs }) {
                 }}
               />
             </div>
-            <div className="col-12 col-sm-6 col-lg-2">
+            <div className="col-12 col-md-4">
               <Select
                 size="sm"
                 aria-label="Filtrar por nivel"
@@ -176,7 +176,7 @@ export function LogsViewer({ initialLogs }) {
                 }}
               />
             </div>
-            <div className="col-12 col-sm-6 col-lg-3">
+            <div className="col-12 col-md">
               <Input
                 size="sm"
                 aria-label="Buscar en logs"
@@ -188,7 +188,7 @@ export function LogsViewer({ initialLogs }) {
                 }}
               />
             </div>
-            <div className="col-12 col-lg-3 d-flex flex-wrap gap-2">
+            <div className="col-12 col-md-auto d-flex flex-wrap gap-2">
               <Button variant="secondary" size="sm" loading={loading} onClick={() => fetchLogs()}>
                 Filtrar
               </Button>

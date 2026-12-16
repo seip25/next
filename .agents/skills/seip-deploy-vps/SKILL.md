@@ -15,7 +15,11 @@ description: >-
 4. **Preservación de datos de producción**: Al extraer en la VPS, `remote-deploy.sh` siempre respalda y restaura `.env*`, `database/`, `logs/` y `public/uploads/` para jamás pisar la BD ni los secretos existentes.
 5. **Saltos de línea LF**: `buildRemoteDeployScript()` siempre emite `\n` (nunca `\r\n`) para ejecutarse limpiamente en Ubuntu/Debian desde Windows.
 6. **Nginx existente**: Si `/etc/nginx/sites-available/<domain>` ya existe, soporta `keep` (solo recargar), `update` (backup `.bak` + `nginx -t` con rollback automático si falla + reload) y `edit` (`$EDITOR` + `nginx -t` + reload).
-7. **Autenticación SSH segura**: Nunca guardar contraseñas en `.seip-deploy.json` ni pasarlas por argumentos CLI. Agrupar la transferencia en 1 `scp` y 1 `ssh -t` para minimizar prompts interactivos en Windows OpenSSH.
+7. **Sin secretos ni binarios ajenos**: el `.env` de `.next/standalone` se excluye salvo `--include-env`; los paquetes nativos win32/darwin se eliminan y se listan en `nativeReinstall` para reinstalarlos en Linux; un binario `go-routes-*` no-ELF aborta el empaquetado.
+8. **Permisos y limpieza**: `umask 022` + `tar --no-same-owner --no-same-permissions --no-overwrite-dir`; `sudo` solo si el usuario no puede crear/escribir `$REMOTE_DIR`; archivos de la release anterior listados en `.seip-release-files` se borran si ya no existen.
+9. **Migraciones en la VPS**: `database/migrations`/`seeds` viajan en `.seip-release/` (porque `database/` se preserva) y se aplican con el CLI completo copiado en `node_modules/@seip/nextjs`.
+10. **Rutas relativas para tar**: crear el `.tar.gz` con `cwd: deploy/` (GNU tar de Git Bash interpreta `C:\\...` como host remoto) y lanzar `npm` con `shell: true` en Windows.
+11. **Autenticación SSH segura**: Nunca guardar contraseñas en `.seip-deploy.json` ni pasarlas por argumentos CLI. Agrupar la transferencia en 1 `scp` y 1 `ssh -t` para minimizar prompts interactivos en Windows OpenSSH.
 
 ## Prueba real con WSL
 Cuando se cambie `core/cli/deploy.js`, validar localmente:

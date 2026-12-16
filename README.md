@@ -1715,7 +1715,7 @@ Qué incluye `internal/seip`:
 - **`sse.go`**: `Stream(w, r)` con cabeceras SSE (`X-Accel-Buffering: no` para Nginx) + `DefaultHub` pub/sub en memoria compartido entre todos los `route.go`.
 - **`metrics.go`**: métricas de sistema (`/proc` y `statfs` en Linux, runtime Go) compatibles con el componente `<MetricsDashboard />` del Panel Admin.
 
-Activa Go Route Handlers en `next.config.mjs`:
+`npx seip make:go` activa Go Route Handlers en `next.config.*` automáticamente:
 
 ```javascript
 export default {
@@ -2173,7 +2173,7 @@ se copia la plantilla empaquetada.
 
 ```bash
 # Inicialización rápida de proyecto Next.js
-npx seip init [--auth] [--admin] [--seo] [--desktop] [--agents] [--no-ui] [--force]
+npx seip init [--auth] [--admin] [--seo] [--desktop] [--agents] [--no-ui] [--no-install] [--force]
 
 # Modelos, CRUD y migraciones
 npx seip make:model User [--dir=src/models]
@@ -2206,7 +2206,8 @@ npx seip make:seo
 npx seip ws:start 3001 --auth
 
 # Deploy VPS (empaquetado versionado + SSH/SCP + PM2 + Nginx + Certbot)
-npx seip deploy [--version=0.0.1] [--pack-only] [--upload] [--host=1.2.3.4] [--user=root]
+npx seip deploy [--version=0.0.1] [--build] [--pack-only] [--upload] [--host=1.2.3.4] [--user=root]
+                [--include-env] [--ssl] [--no-migrate] [--no-nginx] [--no-certbot] [--allow-foreign-binaries]
 npx seip make:ecosystem [--start]
 npx seip nginx:conf midominio.com 3000 /var/www/proyecto
 npx seip nginx:conf midominio.com --ssl [--www | --no-www] [--with-ws]
@@ -2232,6 +2233,14 @@ Qué hace `npx seip deploy`:
 2. Pregunta usuario SSH, IP, puerto, llave opcional (o contraseña nativa de OpenSSH), carpeta destino (por defecto `/var/www/<app>`), si configurar **Nginx** y si ejecutar **Certbot**.
 3. En la VPS preserva `.env`, `database/`, `logs/` y `public/uploads/` al extraer la nueva versión, verifica/instala PM2, ejecuta `npm install --omit=dev` si no es standalone y corre `pm2 startOrReload ecosystem.config.cjs --update-env && pm2 save`.
 4. Si `/etc/nginx/sites-available/<domain>` ya existe, ofrece **mantenerlo**, **actualizarlo** (con respaldo `.bak` y rollback automático si `nginx -t` falla) o **editarlo** antes de recargar Nginx.
+5. Aplica las migraciones de `database/migrations` en la VPS con el CLI incluido en el paquete (`--no-migrate` para omitirlo). `make:auth` y `admin` generan migraciones `*_create_users.sql` / `*_create_admins.sql`, así la BD de producción se crea con `migrate`; luego crea el admin allí con `node node_modules/@seip/nextjs/bin/cli.js admin --user-only --user <email>`.
+
+Notas para desplegar desde Windows:
+- El `.env` local **nunca** se sube salvo `--include-env` (aunque Next.js lo copie dentro de `.next/standalone`).
+- Los módulos nativos compilados para Windows/macOS (`sharp`, `better-sqlite3`, `bcrypt`…) se quitan del paquete y se reinstalan para Linux en la VPS.
+- El archivo se extrae ignorando dueño/permisos de Windows (`umask 022`, sin archivos 777) y se borran los archivos de la versión anterior que ya no existen.
+- Con `--ssl`, el primer deploy usa `nginx.http.conf` hasta que Certbot emite el certificado.
+- Los Go Route Handlers (`route.go`) se compilan para el SO del build y Next.js no soporta compilación cruzada: si los usas, haz el build en Linux/WSL (el deploy aborta si detecta un binario Go no-Linux).
 
 ### Despliegue manual en VPS (PM2 + Nginx)
 
