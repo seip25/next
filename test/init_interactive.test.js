@@ -59,7 +59,7 @@ test("init on a bare folder adds Next.js scripts, layout, page, jsconfig and ins
     assert.ok(fs.existsSync(path.join(dir, "app", "page.js")));
     assert.match(fs.readFileSync(path.join(dir, ".gitignore"), "utf8"), /node_modules\//);
 
-    for (const name of ["next", "react", "react-dom", "bootstrap", "@seip/bootstrap-material"]) {
+    for (const name of ["next", "react", "react-dom", "bootstrap", "@seip/bootstrap-material@^1.0.1"]) {
       assert.ok(installs.includes(name), `instala ${name}`);
     }
     assert.deepEqual(res.missingPackages, []);
@@ -90,7 +90,7 @@ test("init never overwrites existing scripts or layout of a Next.js project", as
     assert.equal(fs.existsSync(path.join(dir, "app", "page.js")), false, "no crea página en un proyecto existente");
     assert.equal(res.layout.status, "patched");
     // Without install:true the library only reports what is missing.
-    assert.deepEqual(res.missingPackages.sort(), ["@seip/bootstrap-material", "bootstrap"]);
+    assert.deepEqual(res.missingPackages.sort(), ["@seip/bootstrap-material@^1.0.1", "bootstrap"]);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -177,11 +177,57 @@ test("dashboard uses a sidebar shell, profile inputs are material and admin date
   assert.ok(inputs.length >= 6);
   for (const input of inputs) assert.match(input, /\bmaterial\b/, input);
   assert.match(profile, /variant="flat" loading=\{disablePending\}/);
-  assert.doesNotMatch(profile, /variant="(accent|secondary|danger|outline)"/);
+  assert.doesNotMatch(profile, /variant="(primary|accent|secondary|danger|outline)"/);
+  assert.equal((profile.match(/variant="tonal-accent"/g) || []).length, 1, "una sola acción tonal-accent");
+  assert.match(read("templates/auth/login-page.jsx"), /variant: "tonal", size: "sm"/);
+  const button = read("ui/button.jsx");
+  for (const v of ["tonal", "tonal-secondary", "tonal-accent", "outline-primary", "outline-secondary", "outline-accent", "flat-secondary", "info"]) {
+    assert.match(button, new RegExp(`"${v}": "|\\b${v}: "`), v);
+  }
 
   for (const f of ["metrics-dashboard.jsx", "logs-viewer.jsx", "model-table.jsx"]) {
     const src = read(`templates/admin/${f}`);
     assert.match(src, /function LocalDate/, f);
     assert.doesNotMatch(src.replace(/function LocalDate[\s\S]*?\n}\n/, ""), /toLocale(Time|Date)?String\(/, f);
+  }
+});
+
+test("init uses the chosen port in npm scripts and desktop/ gets a dev launcher that builds with Turbopack", async () => {
+  const dir = bareFolder("seip-init-desk-");
+  const installedDirs = [];
+  try {
+    const res = await runInit({
+      cwd: dir,
+      silent: true,
+      port: "3004",
+      desktop: true,
+      install: true,
+      installRunner: () => true,
+      installDirRunner: (d) => {
+        installedDirs.push(path.basename(d));
+        return true;
+      },
+    });
+    const pkg = readJson(path.join(dir, "package.json"));
+    assert.equal(pkg.scripts.dev, "next dev -p 3004");
+    assert.equal(pkg.scripts.start, "next start -p 3004");
+    assert.match(fs.readFileSync(path.join(dir, "app", "layout.js"), "utf8"), /data-scroll-behavior="smooth"/);
+    assert.equal(res.desktopCreated, true);
+    assert.deepEqual(installedDirs, ["desktop"]);
+
+    const desk = path.join(dir, "desktop");
+    const dpkg = readJson(path.join(desk, "package.json"));
+    assert.equal(dpkg.scripts.dev, "node scripts/dev.js");
+    assert.match(dpkg.scripts["build:next"], /node scripts\/next\.js build/);
+    assert.ok(dpkg.build.extraResources.some((r) => r.from === "server/node_modules"), "node_modules del servidor empaquetado");
+    const cfg = fs.readFileSync(path.join(desk, "next.config.mjs"), "utf8");
+    assert.match(cfg, /turbopack: \{\n\s+root: rootDir/);
+    assert.match(cfg, /outputFileTracingRoot: rootDir/);
+    for (const f of ["scripts/dev.js", "scripts/next.js", "scripts/prepare-server.js", "main/background.js"]) {
+      assert.ok(fs.existsSync(path.join(desk, f)), f);
+    }
+    assert.match(fs.readFileSync(path.join(desk, "main", "background.js"), "utf8"), /seip-server\.json/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });

@@ -1142,8 +1142,18 @@ import { Button, buttonClasses } from "@/ui";
 <Link href="/nuevo" className={buttonClasses({ variant: "secondary" })}>Crear</Link>
 ```
 
-Variantes: `primary`, `secondary`, `outline`, `ghost`, `danger`, `danger-ghost`, `danger-outline`, `success`, `link`.
-Tamaños: `xs`, `sm`, `md`, `lg`, `icon`, `icon-sm`.
+Variantes (requieren `@seip/bootstrap-material` 1.0.1+ para tonal, outlined y `flat-secondary`):
+
+| Énfasis | Variantes |
+|---|---|
+| Alto (raised) | `primary`, `secondary`, `accent`, `light`, `dark` |
+| Medio (tonal) | `tonal`, `tonal-secondary`, `tonal-accent` |
+| Outlined | `outline`, `outline-primary`, `outline-secondary`, `outline-accent`, `outline-success`, `outline-warning`, `outline-danger`, `outline-info` |
+| Bajo (flat) | `flat` / `ghost`, `flat-primary` / `link`, `flat-secondary`, `flat-accent` / `link-accent` |
+| Semánticas | `success`, `warning`, `danger`, `info`, `danger-ghost`, `danger-outline` |
+
+Usa `tonal` para acciones secundarias junto a un `primary` (p. ej. "Crear cuenta" en el login).
+Tamaños: `xs`, `sm`, `md`, `lg`, `icon`, `icon-sm`, `fab`, `fab-mini`, `fab-plain`.
 
 ### Input, Textarea, Select, Checkbox, Switch
 
@@ -2324,6 +2334,7 @@ La app de escritorio vive en `desktop/` como un proyecto Next.js standalone prop
    cd desktop
    npm install
    npm run build:next       # sincroniza rutas y compila el standalone separado de desktop
+   npm run build:dir        # app sin instalador en dist/win-unpacked (prueba rápida)
    npm run build:win        # Windows Setup (.exe, NSIS)
    npm run build:portable   # Windows Portable (.exe autónomo)
    npm run build:mac        # macOS (.zip)
@@ -2336,10 +2347,14 @@ Además, `desktop/main/preload.js` expone el bridge seguro `window.seipDesktop` 
 Desarrollo:
 
 ```bash
-npm run dev                  # en la raíz: Next en http://localhost:3000
-cd desktop && npm run dev    # Electron abre DEV_URL (http://localhost:3000)
+cd desktop && npm run dev    # sincroniza rutas, levanta Next dev de desktop/ (puerto libre desde 3210) y abre Electron
 cd desktop && npm start      # prueba el servidor empaquetado sin generar instalador
 ```
+
+`npm run dev` de desktop no necesita el servidor web: arranca su propio `next dev` con el `.env` de la raíz
+y la misma base de datos de desarrollo (`database/app.db`), y al cerrar la ventana de Electron se detiene todo.
+`desktop/` es un paquete aparte: `npx seip init` instala sus dependencias si eliges Electron e instalar;
+si no, corre `npm install` dentro de `desktop/`.
 
 Qué hace el scaffold (y por qué):
 - **Electron + electron-builder directamente**, sin Nextron: la interfaz es el servidor standalone,

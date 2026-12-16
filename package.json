@@ -1,6 +1,6 @@
 {
   "name": "@seip/nextjs",
-  "version": "0.0.12",
+  "version": "0.0.13",
   "description": "Production-ready toolkit for Next.js and Nextron/Electron: SQLite/Postgres/MySQL singleton ORM, proxy.js auth, rate limiting, token-efficient AI, validation, migrations, and VPS/Desktop deployment tooling.",
   "type": "module",
   "main": "./index.js",
@@ -188,7 +188,7 @@
   ],
   "dependencies": {},
   "peerDependencies": {
-    "@seip/bootstrap-material": "^1.0.0",
+    "@seip/bootstrap-material": "^1.0.1",
     "bootstrap": "^5.3.0",
     "better-sqlite3": "^11.8.1",
     "bcrypt": "^5.1.1",

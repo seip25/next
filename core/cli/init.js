@@ -3,12 +3,13 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import colors from "../util/colors.js";
-import { makeUi } from "./ui.js";
+import { makeUi, bootstrapMaterialOutdated, BOOTSTRAP_MATERIAL_SPEC } from "./ui.js";
 import { makeAuth } from "./auth.js";
 import { setupAdmin } from "./admin.js";
 import { makeSeo } from "./seo.js";
 import { makeDesktop } from "./desktop.js";
 import { createPrompter } from "./prompt.js";
+import { parseEnv } from "./ecosystem.js";
 import Otp from "../otp.js";
 
 function readJson(file) {
@@ -175,6 +176,11 @@ function ensureRootLayout(cwd, hasSrc, uiDir) {
   if (!/suppressHydrationWarning/.test(patched)) {
     patched = patched.replace(/<html\b/, "<html suppressHydrationWarning");
   }
+  // Bootstrap sets `scroll-behavior: smooth` on :root; Next.js asks for this attribute so route
+  // changes don't animate the scroll.
+  if (!/data-scroll-behavior/.test(patched)) {
+    patched = patched.replace(/<html\b([^>]*)>/, '<html$1 data-scroll-behavior="smooth">');
+  }
   const importRe = /^import\s+(?:[\s\S]*?\bfrom\s+)?["'][^"']+["']\s*;?[ \t]*(?:\r?\n|$)/gm;
   const importMatches = [...patched.matchAll(importRe)];
   if (importMatches.length > 0) {
@@ -187,6 +193,14 @@ function ensureRootLayout(cwd, hasSrc, uiDir) {
   }
   fs.writeFileSync(layoutPath, patched, "utf8");
   return { status: "patched", file };
+}
+
+/** Runs `npm install` (or pnpm/yarn) inside a folder with its own package.json. */
+function installDir(dir, log) {
+  const manager = fs.existsSync(path.join(dir, "pnpm-lock.yaml")) ? "pnpm" : fs.existsSync(path.join(dir, "yarn.lock")) ? "yarn" : "npm";
+  log(colors.cyan(`  [..] Instalando dependencias de ${path.basename(dir)}/ con ${manager}...`));
+  const res = spawnSync(manager, ["install"], { cwd: dir, stdio: "inherit", shell: process.platform === "win32" });
+  return res.status === 0;
 }
 
 /** Installs missing UI peer packages with the project's package manager. */
@@ -271,10 +285,14 @@ description: >-
   return created;
 }
 
-const DEFAULT_SCRIPTS = { dev: "next dev", build: "next build", start: "next start" };
+/** Next.js scripts; `next dev` ignores PORT from .env, so a non-default port goes in the command. */
+function defaultScripts(port) {
+  const p = String(port || "3000") === "3000" ? "" : ` -p ${port}`;
+  return { dev: `next dev${p}`, build: "next build", start: `next start${p}` };
+}
 
 /** Adds the Next.js scripts that are missing (never overwrites existing ones). */
-function ensurePackageScripts(cwd, { name, isNewProject }) {
+function ensurePackageScripts(cwd, { name, isNewProject, port }) {
   const pkgPath = path.join(cwd, "package.json");
   const pkg = readJson(pkgPath) || {};
   const before = JSON.stringify(pkg);
@@ -285,7 +303,7 @@ function ensurePackageScripts(cwd, { name, isNewProject }) {
   }
   pkg.scripts = pkg.scripts || {};
   const added = [];
-  for (const [key, cmd] of Object.entries(DEFAULT_SCRIPTS)) {
+  for (const [key, cmd] of Object.entries(defaultScripts(port))) {
     if (!pkg.scripts[key]) {
       pkg.scripts[key] = cmd;
       added.push(key);
@@ -338,7 +356,7 @@ export const metadata = {
 
 export default function RootLayout({ children }) {
   return (
-    <html lang="es" suppressHydrationWarning>${head}
+    <html lang="es" suppressHydrationWarning data-scroll-behavior="smooth">${head}
       <body>
         ${body}
       </body>
@@ -505,7 +523,7 @@ export async function runInit(options = {}) {
   log(colors.bold.cyan("=============================================================\n"));
 
   // 0. package.json scripts (+ Next.js project files for empty folders)
-  const pkgResult = ensurePackageScripts(cwd, { name: appName, isNewProject });
+  const pkgResult = ensurePackageScripts(cwd, { name: appName, isNewProject, port });
   const jsconfigCreated = isNewProject ? ensureJsConfig(cwd, hasSrc) : false;
 
   // 1. Folders
@@ -580,11 +598,23 @@ export async function runInit(options = {}) {
   let seoCreated = false;
   if (opts.seo) {
     const prevCwd = process.cwd();
+    const prevAppUrl = process.env.APP_URL;
+    const prevLog = console.log;
+    const prevWarn = console.warn;
     try {
       process.chdir(cwd);
+      // makeSeo reads APP_URL from process.env: use the .env just written.
+      if (!process.env.APP_URL) process.env.APP_URL = parseEnv(path.join(cwd, ".env")).APP_URL || `http://localhost:${port}`;
+      // init prints its own summary.
+      console.log = () => {};
+      console.warn = () => {};
       makeSeo();
       seoCreated = true;
     } finally {
+      console.log = prevLog;
+      console.warn = prevWarn;
+      if (prevAppUrl === undefined) delete process.env.APP_URL;
+      else process.env.APP_URL = prevAppUrl;
       process.chdir(prevCwd);
     }
   }
@@ -644,7 +674,8 @@ export async function runInit(options = {}) {
   // globals.css imports these packages: without them `next build` fails with "Module not found".
   if (opts.ui) {
     if (!deps.bootstrap) missingPkgs.push("bootstrap");
-    if (!deps["@seip/bootstrap-material"]) missingPkgs.push("@seip/bootstrap-material");
+    // Tonal/outlined buttons need 1.0.1+: also upgrades an older installed copy.
+    if (!deps["@seip/bootstrap-material"] || bootstrapMaterialOutdated(cwd)) missingPkgs.push(BOOTSTRAP_MATERIAL_SPEC);
   }
   if (missingPkgs.length > 0 && opts.install) {
     const run = options.installRunner || installPackages;
@@ -654,6 +685,17 @@ export async function runInit(options = {}) {
     } else {
       log(colors.red("  [ERROR] No se pudieron instalar las dependencias automáticamente."));
     }
+  }
+
+  // desktop/ is its own package (Electron + electron-builder).
+  const desktopDir = path.join(cwd, "desktop");
+  let desktopInstalled = !desktopCreated || fs.existsSync(path.join(desktopDir, "node_modules", "electron"));
+  if (!desktopInstalled && opts.install) {
+    const runDir = options.installDirRunner || installDir;
+    desktopInstalled = runDir(desktopDir, log);
+    log(desktopInstalled
+      ? colors.green("  [OK] Dependencias de desktop/ instaladas (Electron + electron-builder)")
+      : colors.red("  [ERROR] No se pudieron instalar las dependencias de desktop/: corre npm install dentro de desktop/."));
   }
 
   log(colors.bold("\nSiguientes pasos:"));
@@ -669,6 +711,9 @@ export async function runInit(options = {}) {
     log(colors.white(`  ${nextStep++}. Crea el administrador: npx seip admin --user "admin@ejemplo.com" --password "..."`));
   }
   log(colors.white(`  ${nextStep++}. Inicia el servidor: npm run dev  →  http://localhost:${port}`));
+  if (desktopCreated) {
+    log(colors.white(`  ${nextStep++}. App de escritorio: cd desktop${desktopInstalled ? "" : " && npm install"} && npm run dev  (abre Electron con su propio servidor)`));
+  }
   log(colors.white(`  ${nextStep}. Comandos útiles:`));
   log(colors.gray("     npx seip make:model Product # Modelo ORM + migración automática"));
   log(colors.gray("     npx seip make:crud Product --auth # CRUD protegido"));

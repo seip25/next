@@ -2,22 +2,40 @@ import { cn } from "./utils";
 import { Spinner } from "./spinner";
 
 const variants = {
+  // Raised (elevated, high emphasis)
   primary: "btn-primary",
-  accent: "btn-accent",
   secondary: "btn-secondary",
+  accent: "btn-accent",
+  light: "btn-light",
+  dark: "btn-dark",
+  // Tonal (medium emphasis: secondary actions next to a primary one) — @seip/bootstrap-material 1.0.1+
+  tonal: "btn-tonal",
+  "tonal-secondary": "btn-tonal-secondary",
+  "tonal-accent": "btn-tonal-accent",
+  // Outlined (1px Material border)
   outline: "seip-btn-outline",
+  "outline-primary": "btn-outline-primary",
+  "outline-secondary": "btn-outline-secondary",
+  "outline-accent": "btn-outline-accent",
+  "outline-success": "btn-outline-success",
+  "outline-warning": "btn-outline-warning",
+  "outline-danger": "btn-outline-danger",
+  "outline-info": "btn-outline-info",
+  // Flat (text buttons, low emphasis)
   ghost: "btn-flat",
   flat: "btn-flat",
   "flat-primary": "btn-flat btn-flat-primary",
+  "flat-secondary": "btn-flat btn-flat-secondary",
   "flat-accent": "btn-flat btn-flat-accent",
-  danger: "btn-danger",
-  "danger-ghost": "seip-btn-danger-ghost",
-  "danger-outline": "seip-btn-danger-outline",
-  success: "btn-success",
-  warning: "btn-warning",
-  light: "btn-light",
   link: "btn-flat btn-flat-primary",
   "link-accent": "btn-flat btn-flat-accent",
+  // Semantic
+  success: "btn-success",
+  warning: "btn-warning",
+  danger: "btn-danger",
+  info: "btn-info",
+  "danger-ghost": "seip-btn-danger-ghost",
+  "danger-outline": "seip-btn-danger-outline",
 };
 
 const sizes = {
@@ -29,6 +47,7 @@ const sizes = {
   "icon-sm": "btn-icon",
   fab: "btn-fab",
   "fab-mini": "btn-fab btn-fab-mini",
+  "fab-plain": "btn-fab btn-fab-plain",
 };
 
 /**

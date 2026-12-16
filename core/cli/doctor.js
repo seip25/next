@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { bootstrapMaterialOutdated, installedBootstrapMaterialVersion, MIN_BOOTSTRAP_MATERIAL, BOOTSTRAP_MATERIAL_SPEC } from "./ui.js";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { execFile } from "node:child_process";
@@ -115,11 +116,18 @@ export async function runDoctor(options = {}) {
       !hasBootstrap ? "bootstrap" : null,
       !hasBootstrapMaterial ? "@seip/bootstrap-material" : null,
     ].filter(Boolean);
+    const mdlVersion = installedBootstrapMaterialVersion(cwd);
     if (missingPkgs.length > 0) {
       record(
         "ui_theme",
         "warn",
         `Tema UI encontrado (${path.relative(cwd, foundTheme).split(path.sep).join("/")}), pero faltan: ${missingPkgs.join(", ")}`
+      );
+    } else if (bootstrapMaterialOutdated(cwd)) {
+      record(
+        "ui_theme",
+        "warn",
+        `@seip/bootstrap-material ${mdlVersion} es anterior a ${MIN_BOOTSTRAP_MATERIAL} (faltan botones tonal/outlined): npm install ${BOOTSTRAP_MATERIAL_SPEC}`
       );
     } else {
       record("ui_theme", "ok", `Bootstrap 5 + @seip/bootstrap-material y ${path.relative(cwd, foundTheme).split(path.sep).join("/")} listos`);

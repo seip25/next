@@ -10,6 +10,34 @@ const TEMPLATE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 
  * Styled with Bootstrap 5.3 + @seip/bootstrap-material (zero Tailwind dependency).
  * `client: true` = has "use client" (hooks/state); the rest are server-safe.
  */
+/** Minimum @seip/bootstrap-material with tonal, outlined and flat-secondary buttons. */
+export const MIN_BOOTSTRAP_MATERIAL = "1.0.1";
+export const BOOTSTRAP_MATERIAL_SPEC = `@seip/bootstrap-material@^${MIN_BOOTSTRAP_MATERIAL}`;
+
+function versionLt(a, b) {
+  const pa = String(a).split(/[.+-]/).map((n) => parseInt(n, 10) || 0);
+  const pb = String(b).split(/[.+-]/).map((n) => parseInt(n, 10) || 0);
+  for (let i = 0; i < 3; i++) {
+    if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) < (pb[i] || 0);
+  }
+  return false;
+}
+
+/** Installed @seip/bootstrap-material version, or null when it is not installed. */
+export function installedBootstrapMaterialVersion(cwd) {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(cwd, "node_modules", "@seip", "bootstrap-material", "package.json"), "utf8")).version || null;
+  } catch {
+    return null;
+  }
+}
+
+/** True when an installed @seip/bootstrap-material is older than MIN_BOOTSTRAP_MATERIAL. */
+export function bootstrapMaterialOutdated(cwd) {
+  const v = installedBootstrapMaterialVersion(cwd);
+  return Boolean(v && versionLt(v, MIN_BOOTSTRAP_MATERIAL));
+}
+
 export const UI_COMPONENTS = {
   utils: { file: "utils.js", deps: [], description: "cn(), errorFor(), lockBodyScroll()" },
   spinner: { file: "spinner.jsx", deps: ["utils"], description: "Indicador de carga (Bootstrap spinner)" },
@@ -167,7 +195,7 @@ export function makeUi(names = [], options = {}) {
   const deps = { ...pkg.dependencies, ...pkg.devDependencies };
   const missing = [];
   if (!deps.bootstrap) missing.push("bootstrap");
-  if (!deps["@seip/bootstrap-material"]) missing.push("@seip/bootstrap-material");
+  if (!deps["@seip/bootstrap-material"] || bootstrapMaterialOutdated(cwd)) missing.push(BOOTSTRAP_MATERIAL_SPEC);
   if (missing.length > 0) {
     log(colors.yellow(`\n[!] Faltan paquetes de estilos (${missing.join(", ")}). Instálalos:`));
     log(colors.white(`    npm install ${missing.join(" ")}`));

@@ -228,8 +228,8 @@ test("init: ignores database/backups/ and wires UIProvider into a create-next-ap
     assert.match(layout, /import \{\n  Geist,\n  Geist_Mono,\n\} from "next\/font\/google";\nimport \{ UIProvider \} from "\.\.\/ui\/provider";/);
     assert.match(layout, /THEME_INIT_SCRIPT \}\} \/>/);
     assert.match(layout, /<UIProvider>\{children\}<\/UIProvider>/);
-    assert.match(layout, /<html suppressHydrationWarning lang="en">/);
-    assert.deepEqual(res.missingPackages, ["bootstrap", "@seip/bootstrap-material"]);
+    assert.match(layout, /<html suppressHydrationWarning lang="en" data-scroll-behavior="smooth">/);
+    assert.deepEqual(res.missingPackages, ["bootstrap", "@seip/bootstrap-material@^1.0.1"]);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

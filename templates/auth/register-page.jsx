@@ -76,7 +76,7 @@ export default function RegisterPage() {
 
       <CardFooter className="justify-content-between px-3">
         <span className="small text-body-secondary ps-2">¿Ya tienes cuenta?</span>
-        <Link href="/auth/login" className={buttonClasses({ variant: "link", size: "sm" })}>
+        <Link href="/auth/login" className={buttonClasses({ variant: "tonal", size: "sm" })}>
           Iniciar sesión
         </Link>
       </CardFooter>

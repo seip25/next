@@ -138,7 +138,7 @@ function LoginFormInner() {
       {!inOtpStep && (
         <CardFooter className="justify-content-between px-3">
           <span className="small text-body-secondary ps-2">¿No tienes cuenta?</span>
-          <Link href="/auth/register" className={buttonClasses({ variant: "link-accent", size: "sm" })}>
+          <Link href="/auth/register" className={buttonClasses({ variant: "tonal", size: "sm" })}>
             Crear cuenta
           </Link>
         </CardFooter>

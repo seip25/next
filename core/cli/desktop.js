@@ -305,18 +305,29 @@ export function makeDesktop(options = {}) {
 import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const rootSrc = path.resolve(__dirname, "..", ${JSON.stringify(hasSrc ? "src" : ".")});
+const rootDir = path.resolve(__dirname, "..");
+const rootSrc = path.resolve(rootDir, ${JSON.stringify(hasSrc ? "src" : ".")});
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   output: "standalone",
+  // AGENTS.md lives in the web project, not in desktop/.
+  agentRules: false,
+  // The desktop app re-exports pages from the web project (../): both Turbopack (default in
+  // Next.js 16) and output tracing must see the parent folder and its node_modules.
+  outputFileTracingRoot: rootDir,
+  turbopack: {
+    root: rootDir,
+  },
   experimental: {
     externalDir: true,
+    agentUpgrade: false,
   },
   env: {
     DESKTOP_MODE: "true",
     NEXT_PUBLIC_DESKTOP_MODE: "true",
   },
+  // Only used with \`next build --webpack\`; Turbopack resolves @/* through jsconfig/tsconfig.
   webpack: (config) => {
     config.resolve.alias["@"] = rootSrc;
     return config;
@@ -351,11 +362,12 @@ export default nextConfig;
     private: true,
     scripts: {
       "sync:routes": "node scripts/sync-routes.js",
-      "build:next": "node scripts/sync-routes.js && npx next build",
+      "build:next": "node scripts/sync-routes.js && node scripts/next.js build",
       "prepare:server": "node scripts/prepare-server.js",
-      dev: "node scripts/sync-routes.js && electron .",
+      dev: "node scripts/dev.js",
       start: "node scripts/prepare-server.js && cross-env DESKTOP_SERVER=local electron .",
       build: "node scripts/prepare-server.js && electron-builder",
+      "build:dir": "node scripts/prepare-server.js && electron-builder --dir",
       "build:win": "node scripts/prepare-server.js && electron-builder --win nsis --x64",
       "build:portable": "node scripts/prepare-server.js && electron-builder --win portable --x64",
       "build:mac": "node scripts/prepare-server.js && electron-builder --mac zip",
@@ -374,6 +386,12 @@ export default nextConfig;
           from: "server",
           to: "server",
           filter: ["**/*", "!**/*-wal", "!**/*-shm", "!**/.env*.local"],
+        },
+        // electron-builder skips node_modules in extraResources unless they are listed on their own.
+        {
+          from: "server/node_modules",
+          to: "server/node_modules",
+          filter: ["**/*"],
         },
         {
           from: "database",
@@ -429,6 +447,122 @@ syncDesktopRoutes({ cwd: rootDir });
 `;
   fs.writeFileSync(path.join(scriptsDir, "sync-routes.js"), syncScriptContent, "utf-8");
 
+  // 5b. desktop/scripts/next.js: runs the Next.js CLI installed in the web project (../node_modules)
+  const nextRunnerContent = `import { spawn } from "node:child_process";
+import { createRequire } from "node:module";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const desktopDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const require = createRequire(path.join(desktopDir, "package.json"));
+const nextBin = require.resolve("next/dist/bin/next");
+
+const child = spawn(process.execPath, [nextBin, ...process.argv.slice(2)], { cwd: desktopDir, stdio: "inherit" });
+child.on("exit", (code) => process.exit(code ?? 1));
+`;
+  fs.writeFileSync(path.join(scriptsDir, "next.js"), nextRunnerContent, "utf-8");
+
+  // 5c. desktop/scripts/dev.js: sync routes + Next dev server of desktop/ + Electron, in one command
+  const devScriptContent = `import { spawn, spawnSync } from "node:child_process";
+import fs from "node:fs";
+import http from "node:http";
+import net from "node:net";
+import path from "node:path";
+import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
+import { syncDesktopRoutes } from "@seip/nextjs/core/cli/desktop.js";
+
+const desktopDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const rootDir = path.resolve(desktopDir, "..");
+const require = createRequire(path.join(desktopDir, "package.json"));
+
+syncDesktopRoutes({ cwd: rootDir });
+
+// Same .env as the web project (JWT_SECRET, DB_FILE...) and the same development database.
+function readEnv(file) {
+  const out = {};
+  if (!fs.existsSync(file)) return out;
+  for (const line of fs.readFileSync(file, "utf8").split(/\\r?\\n/)) {
+    const m = line.match(/^\\s*([A-Za-z_][A-Za-z0-9_]*)\\s*=\\s*(.*)\\s*$/);
+    if (m) out[m[1]] = m[2].replace(/^(["'])(.*)\\1$/, "$2");
+  }
+  return out;
+}
+
+function freePort(preferred) {
+  return new Promise((resolve) => {
+    const srv = net.createServer();
+    srv.once("error", () => {
+      const any = net.createServer();
+      any.listen(0, "127.0.0.1", () => {
+        const { port } = any.address();
+        any.close(() => resolve(port));
+      });
+    });
+    srv.listen(preferred, "127.0.0.1", () => srv.close(() => resolve(preferred)));
+  });
+}
+
+function waitFor(url, timeoutMs = 120000) {
+  const deadline = Date.now() + timeoutMs;
+  return new Promise((resolve, reject) => {
+    const attempt = () => {
+      const req = http.get(url, (res) => {
+        res.resume();
+        resolve();
+      });
+      req.on("error", () => (Date.now() > deadline ? reject(new Error("Next.js dev no respondió a tiempo")) : setTimeout(attempt, 300)));
+      req.setTimeout(5000, () => req.destroy());
+    };
+    attempt();
+  });
+}
+
+function killTree(child) {
+  if (!child || child.exitCode !== null) return;
+  if (process.platform === "win32") spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" });
+  else child.kill("SIGTERM");
+}
+
+const env = {
+  ...readEnv(path.join(rootDir, ".env")),
+  ...process.env,
+  DESKTOP_MODE: "true",
+  USER_DATA_PATH: process.env.USER_DATA_PATH || rootDir,
+};
+const port = await freePort(Number(process.env.DESKTOP_DEV_PORT || 3210));
+const url = \`http://localhost:\${port}\`;
+
+console.log(\`[DESKTOP] Iniciando Next.js dev de desktop/ en \${url}...\`);
+const nextBin = require.resolve("next/dist/bin/next");
+const next = spawn(process.execPath, [nextBin, "dev", "-p", String(port)], { cwd: desktopDir, env, stdio: "inherit" });
+let electron = null;
+const stop = (code = 0) => {
+  killTree(electron);
+  killTree(next);
+  process.exit(code);
+};
+next.on("exit", (code) => {
+  if (electron) killTree(electron);
+  process.exit(code ?? 1);
+});
+process.on("SIGINT", () => stop(0));
+process.on("SIGTERM", () => stop(0));
+
+try {
+  await waitFor(url);
+} catch (err) {
+  console.error(\`[DESKTOP ERROR] \${err.message}\`);
+  stop(1);
+}
+
+console.log("[DESKTOP] Abriendo Electron...");
+const electronBin = require("electron");
+electron = spawn(electronBin, ["."], { cwd: desktopDir, env: { ...env, DEV_URL: url }, stdio: "inherit" });
+electron.on("exit", (code) => stop(code ?? 0));
+`;
+  fs.writeFileSync(path.join(scriptsDir, "dev.js"), devScriptContent, "utf-8");
+
   // 6. desktop/scripts/prepare-server.js (supports dedicated desktop/.next/standalone OR root .next/standalone)
   const prepareServerContent = `import fs from "node:fs";
 import path from "node:path";
@@ -441,8 +575,17 @@ const rootDir = path.resolve(desktopDir, "..");
 
 const desktopStandalone = path.join(desktopDir, ".next", "standalone");
 const rootStandalone = path.join(rootDir, ".next", "standalone");
-const useDedicatedBuild = fs.existsSync(path.join(desktopStandalone, "server.js"));
+// With outputFileTracingRoot = web project, the desktop server lives in standalone/desktop/server.js.
+function findServerEntry(standalone) {
+  for (const rel of ["server.js", path.join(path.basename(desktopDir), "server.js")]) {
+    if (fs.existsSync(path.join(standalone, rel))) return rel;
+  }
+  return null;
+}
+const useDedicatedBuild = Boolean(findServerEntry(desktopStandalone));
 const standaloneDir = useDedicatedBuild ? desktopStandalone : rootStandalone;
+const serverEntry = findServerEntry(standaloneDir);
+const serverAppDir = serverEntry ? path.join(standaloneDir, path.dirname(serverEntry)) : standaloneDir;
 const staticSource = useDedicatedBuild
   ? path.join(desktopDir, ".next", "static")
   : path.join(rootDir, ".next", "static");
@@ -452,7 +595,7 @@ const destDbDir = path.join(desktopDir, "database");
 
 console.log(\`[PREPARE] Preparando servidor standalone de Next.js (\${useDedicatedBuild ? "desktop/.next" : "root .next"})...\`);
 
-if (!fs.existsSync(path.join(standaloneDir, "server.js"))) {
+if (!serverEntry) {
   console.error("[PREPARE ERROR] No se encontró .next/standalone/server.js.");
   console.log("Ejecuta 'npm run build:next' dentro de desktop/ (build separado) o 'npm run build' en la raíz.");
   process.exit(1);
@@ -460,8 +603,8 @@ if (!fs.existsSync(path.join(standaloneDir, "server.js"))) {
 
 // 1. static y public
 const copies = [
-  [staticSource, path.join(standaloneDir, ".next", "static")],
-  [path.join(rootDir, "public"), path.join(standaloneDir, "public")],
+  [staticSource, path.join(serverAppDir, ".next", "static")],
+  [path.join(rootDir, "public"), path.join(serverAppDir, "public")],
 ];
 for (const [from, to] of copies) {
   if (fs.existsSync(from)) {
@@ -476,6 +619,13 @@ fs.mkdirSync(destServerDir, { recursive: true });
 console.log("[PREPARE] Copiando servidor a desktop/server...");
 fs.cpSync(standaloneDir, destServerDir, { recursive: true, dereference: true });
 fs.rmSync(path.join(destServerDir, "database"), { recursive: true, force: true });
+// Never ship development secrets: the app generates its own JWT_SECRET in userData.
+for (const dir of [destServerDir, path.join(destServerDir, path.dirname(serverEntry))]) {
+  for (const name of [".env", ".env.local", ".env.development", ".env.development.local"]) {
+    fs.rmSync(path.join(dir, name), { force: true });
+  }
+}
+fs.writeFileSync(path.join(destServerDir, "seip-server.json"), JSON.stringify({ entry: serverEntry.split(path.sep).join("/") }, null, 2));
 
 // 3. Plantilla de base de datos
 fs.rmSync(destDbDir, { recursive: true, force: true });
@@ -622,9 +772,15 @@ async function startServer() {
   ensureDatabase(userDataDir);
 
   const port = await freePort();
-  const serverDir = path.join(resourcesDir, "server");
+  const serverRoot = path.join(resourcesDir, "server");
+  let entry = "server.js";
+  try {
+    entry = JSON.parse(fs.readFileSync(path.join(serverRoot, "seip-server.json"), "utf8")).entry || entry;
+  } catch {}
+  const serverFile = path.join(serverRoot, entry);
+  const serverDir = path.dirname(serverFile);
 
-  serverProcess = utilityProcess.fork(path.join(serverDir, "server.js"), [], {
+  serverProcess = utilityProcess.fork(serverFile, [], {
     cwd: serverDir,
     serviceName: "next-server",
     stdio: "inherit",
@@ -718,6 +874,7 @@ app.on("window-all-closed", () => {
   log(colors.gray("  - desktop/seip.desktop.json (webOnly, desktopOnly, exclude y links de rutas)"));
   log(colors.gray("  - desktop/next.config.mjs (externalDir + alias @/* -> ../src/* + standalone)"));
   log(colors.gray("  - desktop/scripts/sync-routes.js (genera shims de re-export sin copiar código)"));
+  log(colors.gray("  - desktop/scripts/dev.js (npm run dev: Next.js dev de desktop/ + Electron en un solo comando)"));
   log(colors.gray("  - desktop/scripts/prepare-server.js (soporta build separado de desktop o raíz)"));
   log(colors.gray("  - desktop/main/preload.js (bridge seguro window.seipDesktop)"));
   log(colors.gray("  - desktop/main/background.js (Main process con IPC, userData y puerto dinámico)"));
@@ -728,7 +885,8 @@ app.on("window-all-closed", () => {
   log(colors.yellow("2. Sincroniza enlaces cuando agregues rutas nuevas:"));
   log(colors.white("   npx seip desktop:sync"));
   log(colors.yellow("3. Compila el servidor separado de Desktop o empaqueta el instalador:"));
-  log(colors.green("   cd desktop && npm install && npm run build:next && npm run build:win\n"));
+  log(colors.green("   cd desktop && npm install && npm run dev          # desarrollo (abre Electron)"));
+  log(colors.green("   cd desktop && npm run build:next && npm run build:win   # instalador\n"));
 
   return { desktopDir, syncResult };
 }

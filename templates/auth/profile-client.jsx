@@ -64,7 +64,7 @@ export function ProfileClient({ initialUser }) {
           <p className="mb-0 small text-body-secondary">{initialUser?.email}</p>
         </div>
         <Link href="/dashboard" className="text-decoration-none">
-          <Button variant="primary" size="sm">Volver al panel</Button>
+          <Button variant="tonal" size="sm">Volver al panel</Button>
         </Link>
       </div>
 
@@ -102,7 +102,7 @@ export function ProfileClient({ initialUser }) {
               disabled
             />
             <div>
-              <Button type="submit" variant="primary" loading={profilePending} disabled={isExternalProvider}>
+              <Button type="submit" variant="tonal-accent" loading={profilePending} disabled={isExternalProvider}>
                 Guardar cambios
               </Button>
             </div>
@@ -148,7 +148,7 @@ export function ProfileClient({ initialUser }) {
 
           {!otpEnabled && !setupData && (
             <form action={beginAction}>
-              <Button type="submit" variant="primary" loading={beginPending} disabled={isExternalProvider}>
+              <Button type="submit" variant="tonal" loading={beginPending} disabled={isExternalProvider}>
                 Activar 2FA
               </Button>
             </form>
@@ -184,7 +184,7 @@ export function ProfileClient({ initialUser }) {
                   required
                 />
                 <div className="d-flex flex-wrap gap-2">
-                  <Button type="submit" variant="primary" loading={confirmPending}>
+                  <Button type="submit" variant="tonal" loading={confirmPending}>
                     Confirmar y activar 2FA
                   </Button>
                   <Button type="button" variant="flat" onClick={() => setSetupData(null)}>
@@ -246,7 +246,7 @@ export function ProfileClient({ initialUser }) {
               required
             />
             <div>
-              <Button type="submit" variant="primary" loading={pwdPending} disabled={isExternalProvider}>
+              <Button type="submit" variant="tonal" loading={pwdPending} disabled={isExternalProvider}>
                 Actualizar contraseña
               </Button>
             </div>

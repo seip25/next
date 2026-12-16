@@ -22,6 +22,7 @@ description: >-
 1. **Cards con acción en footer**:
    - Usar `<Card interactive className="h-100 d-flex flex-column">` + `<CardBody>` + `<CardFooter>`.
    - Los enlaces de acción usan `buttonClasses({ variant: "link", size: "sm" })` (renderiza `btn btn-flat btn-flat-primary text-nowrap`, mayúsculas y acentuado automáticamente) o `variant: "link-accent"` (`btn-flat-accent`).
+   - Jerarquía de botones (`@seip/bootstrap-material` 1.0.1+): `primary` para la acción principal; `tonal` / `tonal-secondary` / `tonal-accent` para acciones secundarias de énfasis medio (p. ej. "Crear cuenta" en el login o "Guardar cambios" en el perfil); `outline-primary` / `outline-secondary` / `outline-accent` y `flat-primary` / `flat-secondary` / `flat-accent` para énfasis bajo; `flat` para acciones que no se quieren destacar (p. ej. "Desactivar 2FA").
 2. **Pantallas de Auth (`/auth/*` y `/admin/login`)**:
    - Card elevada `mdl-shadow-8dp` con header sólido `style={{ background: "var(--mdl-primary)" }}` + texto blanco + ícono SVG + título `h4 fw-normal`.
    - Campos con `<Input material ... />` (`.mdl-textfield` con etiqueta flotante y barra subrayada animada).
