@@ -44,7 +44,7 @@ npm install @seip/nextjs
 | [`Config`](#-config-y-modo-desktop) | Rutas de la app y datos de usuario (VPS / Electron) | `@seip/nextjs/config` |
 | [Init (`init`)](#-cli) | Inicializa un proyecto Next.js con `.env`, `JWT_SECRET`, `standalone`, Bootstrap Material y estructura base | CLI |
 | [Deploy VPS (`deploy`)](#-despliegue-en-vps-pm2--nginx) | Empaqueta `deploy/<version>/` (`ecosystem.config.cjs`, `nginx.conf`, `.tar.gz`) y despliega por SSH/SCP a `/var/www/<app>` | CLI |
-| [Desktop (`make:desktop` / `desktop:sync`)](#-aplicación-de-escritorio-electron) | Carpeta `desktop/` separada con rutas `shared`/`webOnly`/`desktopOnly`, enlaces (`links`), `preload.js` e instaladores | CLI |
+| [Desktop (`make:desktop` / `desktop:sync`)](#-aplicación-de-escritorio-electron) | Carpeta `desktop/` separada: ruta inicial, rutas excluidas, auto login offline, menús, manual, preferencias, sin secretos del servidor e instaladores | CLI |
 
 ---
 
@@ -123,7 +123,7 @@ npm install @seip/nextjs
 Dependencias **opcionales** (son `peerDependencies` opcionales: instala solo lo que uses):
 
 ```bash
-npm install bootstrap @seip/bootstrap-material   # Estilos UI Material Design sobre Bootstrap 5.3
+npm install bootstrap @seip/bootstrap-material @fontsource/roboto material-icons   # UI Material Design sobre Bootstrap 5.3
 npm install pg               # PostgreSQL
 npm install mysql2           # MySQL / MariaDB
 npm install better-sqlite3   # SQLite en Node < 22.13 (en Node 22.13+ se usa node:sqlite nativo)
@@ -1023,18 +1023,26 @@ npx seip make:ui button --force         # reemplaza archivos existentes (si no, 
 
 El comando:
 1. Copia los componentes + `theme.css` + `utils.js` y genera `index.js` para importar todo junto.
-2. Agrega `@import "bootstrap/dist/css/bootstrap.min.css";`, `@import "@seip/bootstrap-material/css/min";` y `@import "../ui/theme.css";` a tu `globals.css`.
-3. Avisa si falta instalar `bootstrap` o `@seip/bootstrap-material`.
+2. Agrega las fuentes locales (`@fontsource/roboto` y `material-icons`), `@import "bootstrap/dist/css/bootstrap.min.css";`, `@import "@seip/bootstrap-material/css/min";` y `@import "../ui/theme.css";` a tu `globals.css`.
+3. Avisa si falta instalar `bootstrap`, `@seip/bootstrap-material`, `@fontsource/roboto` o `material-icons`.
+
+Iconos: usa Material Icons por nombre, `<span className="material-icons">home</span>` ([catálogo](https://fonts.google.com/icons?icon.set=Material+Icons)). Los componentes de `ui/` mantienen sus SVG internos para funcionar aunque copies uno suelto.
 
 ### Puesta en marcha
 
 ```bash
-npm install bootstrap @seip/bootstrap-material
+npm install bootstrap @seip/bootstrap-material @fontsource/roboto material-icons
 npx seip make:ui
 ```
 
 ```css
 /* src/app/globals.css */
+/* Roboto + Material Icons desde node_modules: funcionan sin internet y en desktop */
+@import "@fontsource/roboto/300.css";
+@import "@fontsource/roboto/400.css";
+@import "@fontsource/roboto/500.css";
+@import "@fontsource/roboto/700.css";
+@import "material-icons/iconfont/filled.css";
 @import "bootstrap/dist/css/bootstrap.min.css";
 @import "@seip/bootstrap-material/css/min";
 @import "../ui/theme.css";
@@ -2305,20 +2313,54 @@ Actualizar: `git pull && npm ci && npx seip migrate && npm run build && pm2 relo
 
 La app de escritorio vive en `desktop/` como un proyecto Next.js standalone propio que **re-exporta las páginas y servicios compartidos de `src/` sin duplicar código**, separando limpiamente rutas `webOnly` de rutas `desktopOnly`.
 
-1. Genera el scaffold: `npx seip make:desktop` (crea `desktop/seip.desktop.json`, `desktop/next.config.mjs`, `desktop/main/preload.js`, `desktop/main/background.js` y `desktop/scripts/sync-routes.js`).
-2. Configura rutas exclusivas y enlaces directos en `desktop/seip.desktop.json`:
+1. Genera el scaffold: `npx seip make:desktop`. Crea `desktop/seip.desktop.json`, `next.config.mjs`,
+   `instrumentation.js`, `main/` (proceso principal, preload, preferencias), `docs/manual.md`, `docs/about.md`
+   y `scripts/`. Si `desktop/` ya existe, no pisa tus archivos (`main/background.js`, `docs/*.md`,
+   `next.config.mjs`); `--force` los reemplaza guardando una copia `.bak`. `package.json` se fusiona.
+2. Configura la app en `desktop/seip.desktop.json`. Ejemplo de un programa de contabilidad offline que arranca
+   en el panel, sin landing, sin login, sin admin y sin pagos:
    ```json
    {
+     "productName": "Contabilidad",
      "appDir": "src/app",
-     "desktopAppDir": "app",
-     "webOnly": ["(web)", "/pricing", "/blog"],
-     "desktopOnly": ["(desktop)", "/desktop"],
-     "links": {
-       "/": "/dashboard",
-       "/desktop/profile": "/dashboard/profile"
-     }
+     "startRoute": "/dashboard",
+     "routes": {
+       "include": [],
+       "exclude": ["/", "(auth)", "/auth", "/admin", "/api/admin", "/api/pagos*", "/api/webhooks*", "/pago", "/reporte-publico"]
+     },
+     "autoLogin": { "enabled": true, "email": "usuario@local.desktop", "name": "Usuario", "role": "user" },
+     "env": { "include": ["APP_NAME", "CACHE_PREFIX", "NEXT_PUBLIC_*"] },
+     "database": { "seed": false, "template": null },
+     "menu": { "go": [
+       { "label": "Panel", "route": "/dashboard", "accelerator": "CmdOrCtrl+1" },
+       { "label": "Asientos", "route": "/asientos", "accelerator": "CmdOrCtrl+2" }
+     ] },
+     "window": { "width": 1280, "height": 800, "minWidth": 900, "minHeight": 600 },
+     "links": {}
    }
    ```
+   | Clave | Qué hace |
+   | --- | --- |
+   | `startRoute` | Ruta con la que abre la app. Si `/` queda excluida, `/` redirige aquí. |
+   | `routes.exclude` | Rutas que **no** entran en la app (ni su código en el servidor empaquetado). `"/admin"` excluye todo lo que cuelga de `/admin`; `"/api/webhooks*"` cualquier ruta que empiece así; `"(auth)"` un grupo de rutas; `"/"` solo la home. |
+   | `routes.include` | Lista blanca opcional: si tiene algo, solo entran esas rutas (mismos patrones). |
+   | `autoLogin` | Sesión local offline: la app abre sin pantalla de login con un usuario local (se crea solo en la base de cada instalación). Cookie y scope por defecto `auth` / `user`, igual que el panel. Si algo manda a `loginRoutes`, la ventana vuelve a `startRoute`. Con auto login el panel oculta "Cerrar sesión". |
+   | `env.include` | Variables del `.env` de la web que sí van a la app. Por defecto `APP_NAME`, `CACHE_PREFIX` y `NEXT_PUBLIC_*`. |
+   | `database.seed` | Incluye `database/seeds` y los ejecuta en la primera apertura. |
+   | `database.template` | Base inicial a copiar en la primera apertura (si no, la app crea la base vacía y corre las migraciones). |
+   | `menu.go` | Atajos del menú **Ir**. |
+
+   Las claves antiguas (`webOnly`, `desktopOnly`, `exclude`, `links`) siguen funcionando.
+
+   **Secretos: nada del servidor web viaja en el instalador.** Todo lo que va dentro de una app de escritorio
+   se puede extraer, así que:
+   - Del `.env` solo se copian las claves de `env.include`. `JWT_SECRET` nunca: cada instalación genera el suyo.
+   - Lo que la app necesite y no sea secreto va en `desktop/.env.desktop` (hay un `.env.desktop.example`).
+   - `prepare-server` falla si encuentra el valor de un secreto del `.env` (`*_SECRET`, `*_TOKEN`,
+     `*_KEY`, `PASSWORD`…) dentro del servidor compilado. Si pasa, esa ruta usa el secreto: exclúyela.
+   - Pagos (Mercado Pago, PayPal), webhooks y licencias se quedan en la web. Si la app de escritorio
+     necesita algo online, llama a una API de tu servidor web, que es quien guarda las claves.
+   - No se empaqueta tu base de desarrollo: la app trae las migraciones y crea su base en la carpeta de datos.
 3. Sincroniza enlaces cuando agregues rutas nuevas: `npx seip desktop:sync` (respeta cualquier archivo `desktop-only` que escribas manualmente en `desktop/app/`).
 4. En `proxy.js` también puedes bloquear rutas por entorno con `desktopOnlyRoutes` / `webOnlyRoutes`:
    ```javascript
@@ -2342,7 +2384,19 @@ La app de escritorio vive en `desktop/` como un proyecto Next.js standalone prop
    npm run build:all        # todas las plataformas
    ```
 
-Además, `desktop/main/preload.js` expone el bridge seguro `window.seipDesktop` (`getAppVersion`, `getUserDataPath`, `openExternal`, `selectFile`) manteniendo `contextIsolation: true` y `sandbox: true`.
+Menús y ventanas que trae la app:
+- **Archivo**: Preferencias (`Ctrl+,`), Abrir carpeta de datos, Salir.
+- **Editar**: Deshacer, Rehacer, Cortar, Copiar, Pegar, Seleccionar todo. El clic derecho muestra lo mismo.
+- **Ver**: Recargar, zoom, pantalla completa (las herramientas de desarrollo solo en dev).
+- **Ir**: Atrás, Adelante, Inicio y los atajos de `menu.go`.
+- **Ayuda**: Manual (`F1`, renderiza `desktop/docs/manual.md` con índice) y Acerca de (`desktop/docs/about.md` + versiones).
+- **Preferencias**: tema (sistema/claro/oscuro), tamaño del texto, abrir maximizada, recordar tamaño y posición.
+  Se guardan en `preferences.json` en la carpeta de datos.
+
+`desktop/main/preload.cjs` expone el bridge seguro `window.seipDesktop` (`isDesktop`, `getAppVersion`,
+`getAppInfo`, `getUserDataPath`, `openUserDataFolder`, `openExternal`, `selectFile`, `showManual`,
+`showAbout`, `showPreferences`, `getPreferences`, `setPreference`, `onPreferencesChanged`) con
+`contextIsolation: true` y `sandbox: true` (por eso es CommonJS).
 
 Desarrollo:
 
@@ -2352,7 +2406,8 @@ cd desktop && npm start      # prueba el servidor empaquetado sin generar instal
 ```
 
 `npm run dev` de desktop no necesita el servidor web: arranca su propio `next dev` con el `.env` de la raíz
-y la misma base de datos de desarrollo (`database/app.db`), y al cerrar la ventana de Electron se detiene todo.
+filtrado igual que el instalador (más tu `JWT_SECRET` de desarrollo), la misma base de datos de desarrollo
+(`database/app.db`) y el mismo auto login. Al cerrar la ventana de Electron se detiene todo.
 `desktop/` es un paquete aparte: `npx seip init` instala sus dependencias si eliges Electron e instalar;
 si no, corre `npm install` dentro de `desktop/`.
 

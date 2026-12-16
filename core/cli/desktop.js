@@ -1,10 +1,31 @@
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import colors from "../util/colors.js";
 import { parseEnv } from "./ecosystem.js";
 
+const TEMPLATE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "templates", "desktop");
 const AUTO_SHIM_BANNER = "// @seip-desktop-auto-generated (no editar; gestionado por `npx seip desktop:sync`)";
-const ROUTE_FILE_RE = /^(page|layout|loading|error|not-found|template|route)\.(js|jsx|ts|tsx)$/;
+const ROUTE_FILE_RE = /^(page|layout|loading|error|not-found|template|default|route)\.(js|jsx|ts|tsx)$/;
+const LEAF_FILE_RE = /^(page|route)\.(js|jsx|ts|tsx)$/;
+
+/** Variables never shipped to the desktop app (generated per install or set by Electron). */
+const BLOCKED_ENV = new Set([
+  "JWT_SECRET",
+  "PORT",
+  "HOST",
+  "HOSTNAME",
+  "USER_DATA_PATH",
+  "DESKTOP_MODE",
+  "NEXT_PUBLIC_DESKTOP_MODE",
+  "DESKTOP_SESSION_TOKEN",
+  "DESKTOP_MIGRATIONS_DIR",
+  "DESKTOP_SEEDS_DIR",
+  "NODE_ENV",
+]);
+const DEFAULT_ENV_INCLUDE = ["APP_NAME", "CACHE_PREFIX", "NEXT_PUBLIC_*"];
+/** The desktop app always uses its own SQLite database in userData (overridable in .env.desktop). */
+const DESKTOP_ENV_DEFAULTS = { DB_TYPE: "sqlite", DB_FILE: "database/app.db" };
 
 function readJson(file) {
   try {
@@ -14,27 +35,123 @@ function readJson(file) {
   }
 }
 
+const toPosix = (p) => p.split(path.sep).join("/");
+
 function normalizeUrlPath(p) {
   const cleaned = String(p || "/").trim().replace(/\\/g, "/");
   if (!cleaned || cleaned === "/") return "/";
   return `/${cleaned.replace(/^\/+|\/+$/g, "")}`;
 }
 
-function matchesPattern(routePath, pattern) {
-  const cleanRoute = normalizeUrlPath(routePath);
+/**
+ * Route pattern matching for seip.desktop.json:
+ * - "/admin"          → /admin and everything below it
+ * - "/"               → only the home page
+ * - "/api/webhooks*"  → any route starting with that text (/api/webhooks, /api/webhooks_paypal/...)
+ * - "/reportes/*"     → everything below /reportes
+ * - "(auth)"          → route groups (matched separately)
+ */
+export function matchesPattern(routePath, pattern) {
+  const route = normalizeUrlPath(routePath);
   const raw = String(pattern || "").trim();
-  if (!raw) return false;
-  if (raw.startsWith("(")) return false; // handled as folder segment
-  const cleanPat = normalizeUrlPath(raw.replace(/\*$/, ""));
-  if (cleanPat === "/") return cleanRoute === "/";
-  return cleanRoute === cleanPat || cleanRoute.startsWith(`${cleanPat}/`);
+  if (!raw || raw.startsWith("(")) return false;
+  if (raw.endsWith("*")) {
+    const prefix = raw.slice(0, -1);
+    if (prefix.endsWith("/")) {
+      const base = normalizeUrlPath(prefix);
+      return base === "/" || route === base || route.startsWith(`${base}/`);
+    }
+    return route.startsWith(normalizeUrlPath(prefix));
+  }
+  const pat = normalizeUrlPath(raw);
+  if (pat === "/") return route === "/";
+  return route === pat || route.startsWith(`${pat}/`);
 }
 
+const isGroupPattern = (p) => typeof p === "string" && /^\(.+\)$/.test(p.trim());
+
+/**
+ * Reads desktop/seip.desktop.json with defaults. Old keys (webOnly, exclude) keep working and are
+ * merged into routes.exclude.
+ */
+export function loadDesktopConfig(cwd = process.cwd()) {
+  const root = path.resolve(cwd);
+  const raw = readJson(path.join(root, "desktop", "seip.desktop.json")) || {};
+  const routes = raw.routes || {};
+  const exclude = [...(routes.exclude || []), ...(raw.exclude || []), ...(raw.webOnly || [])].filter((x) => typeof x === "string");
+  const include = (routes.include || []).filter((x) => typeof x === "string");
+  const autoLogin = raw.autoLogin && typeof raw.autoLogin === "object" ? raw.autoLogin : { enabled: false };
+  return {
+    appDir: raw.appDir || (fs.existsSync(path.join(root, "src", "app")) ? "src/app" : "app"),
+    desktopAppDir: raw.desktopAppDir || "app",
+    productName: raw.productName || null,
+    startRoute: normalizeUrlPath(raw.startRoute || "/"),
+    routes: { include, exclude: [...new Set(["(web)", ...exclude])] },
+    links: raw.links || {},
+    autoLogin: {
+      enabled: Boolean(autoLogin.enabled),
+      email: autoLogin.email || "usuario@local.desktop",
+      name: autoLogin.name || "Usuario",
+      role: autoLogin.role || "user",
+      scope: autoLogin.scope || "user",
+      cookieKey: autoLogin.cookieKey || "auth",
+      expiresIn: autoLogin.expiresIn || "30d",
+      model: autoLogin.model || null,
+      loginRoutes: autoLogin.loginRoutes || ["/auth/login", "/auth/register"],
+    },
+    env: {
+      include: Array.isArray(raw.env?.include) ? raw.env.include : DEFAULT_ENV_INCLUDE,
+      file: raw.env?.file || ".env.desktop",
+    },
+    database: { seed: Boolean(raw.database?.seed), template: raw.database?.template || null },
+    menu: { go: Array.isArray(raw.menu?.go) ? raw.menu.go : [] },
+    window: raw.window || {},
+    themeStorageKey: raw.themeStorageKey || "seip-ui-theme",
+  };
+}
+
+function matchesEnvPattern(key, pattern) {
+  const p = String(pattern || "").trim();
+  if (!p) return false;
+  return p.endsWith("*") ? key.startsWith(p.slice(0, -1)) : key === p;
+}
+
+/**
+ * Variables for the desktop app: only the keys of the web `.env` allowed in
+ * seip.desktop.json → env.include (default: APP_NAME, CACHE_PREFIX, NEXT_PUBLIC_*), plus every key
+ * of `desktop/.env.desktop`. JWT_SECRET and runtime variables are never included.
+ *
+ * @returns {{ env: Record<string,string>, included: string[], excluded: string[], rootEnv: Record<string,string> }}
+ */
+export function loadDesktopEnv(cwd = process.cwd(), options = {}) {
+  const root = path.resolve(cwd);
+  const config = options.config || loadDesktopConfig(root);
+  const rootEnv = parseEnv(path.join(root, ".env"));
+  const desktopFileEnv = parseEnv(path.join(root, "desktop", config.env.file));
+  const env = { ...DESKTOP_ENV_DEFAULTS };
+  const included = [];
+  const excluded = [];
+  for (const [key, value] of Object.entries(rootEnv)) {
+    if (!BLOCKED_ENV.has(key) && config.env.include.some((p) => matchesEnvPattern(key, p))) {
+      env[key] = value;
+      included.push(key);
+    } else if (!(key in desktopFileEnv) && !(key in DESKTOP_ENV_DEFAULTS)) {
+      excluded.push(key);
+    }
+  }
+  for (const [key, value] of Object.entries(desktopFileEnv)) {
+    if (BLOCKED_ENV.has(key)) continue;
+    env[key] = value;
+    if (!included.includes(key)) included.push(key);
+  }
+  return { env, included, excluded, rootEnv };
+}
+loadDesktopEnv.readRootEnv = (cwd = process.cwd()) => parseEnv(path.join(path.resolve(cwd), ".env"));
+
 function buildReexportShim(fromFile, sourceFile) {
-  const relRaw = path.relative(path.dirname(fromFile), sourceFile).split(path.sep).join("/");
+  const relRaw = toPosix(path.relative(path.dirname(fromFile), sourceFile));
   const relNoExt = relRaw.replace(/\.(jsx?|tsx?)$/, "");
   const spec = relNoExt.startsWith(".") ? relNoExt : `./${relNoExt}`;
-  const isRouteHandler = /^route\.(js|ts)$/.test(path.basename(sourceFile));
   const srcText = fs.readFileSync(sourceFile, "utf8");
   const hasDefault = /export\s+default\b/.test(srcText);
   const isClient = /^\s*["']use client["']/.test(srcText);
@@ -42,13 +159,9 @@ function buildReexportShim(fromFile, sourceFile) {
   const lines = [];
   if (isClient) lines.push('"use client";');
   lines.push(AUTO_SHIM_BANNER);
-  if (isRouteHandler) {
-    lines.push(`export * from ${JSON.stringify(spec)};`);
-  } else {
-    lines.push(`export * from ${JSON.stringify(spec)};`);
-    if (hasDefault) {
-      lines.push(`export { default } from ${JSON.stringify(spec)};`);
-    }
+  lines.push(`export * from ${JSON.stringify(spec)};`);
+  if (hasDefault && !/^route\./.test(path.basename(sourceFile))) {
+    lines.push(`export { default } from ${JSON.stringify(spec)};`);
   }
   lines.push("");
   return lines.join("\n");
@@ -56,8 +169,7 @@ function buildReexportShim(fromFile, sourceFile) {
 
 function isAutoGeneratedShim(filePath) {
   try {
-    const head = fs.readFileSync(filePath, "utf8").slice(0, 240);
-    return head.includes(AUTO_SHIM_BANNER);
+    return fs.readFileSync(filePath, "utf8").slice(0, 240).includes(AUTO_SHIM_BANNER);
   } catch {
     return false;
   }
@@ -65,132 +177,185 @@ function isAutoGeneratedShim(filePath) {
 
 function cleanupEmptyDirs(dir, stopAt) {
   if (!fs.existsSync(dir) || path.resolve(dir) === path.resolve(stopAt)) return;
-  const entries = fs.readdirSync(dir);
-  if (entries.length === 0) {
+  if (fs.readdirSync(dir).length === 0) {
     fs.rmdirSync(dir);
     cleanupEmptyDirs(path.dirname(dir), stopAt);
   }
 }
 
-function walkSourceRoutes(rootAppDir, webOnlyGroups, webOnlyPatterns, excludePatterns) {
-  const collected = [];
-  if (!fs.existsSync(rootAppDir)) return collected;
+/**
+ * Walks the web App Router and returns the files the desktop app re-exports.
+ * Pages/route handlers follow include/exclude; layouts, loading, error... are kept only when a
+ * page below them is included (the root layout is always kept).
+ */
+function collectRoutes(rootAppDir, { include = [], exclude = [] } = {}) {
+  if (!fs.existsSync(rootAppDir)) return [];
+  const excludeGroups = new Set(exclude.filter(isGroupPattern).map((g) => g.trim().toLowerCase()));
+  const includeGroups = new Set(include.filter(isGroupPattern).map((g) => g.trim().toLowerCase()));
+  const includePaths = include.filter((p) => !isGroupPattern(p));
+  const excludePaths = exclude.filter((p) => !isGroupPattern(p));
+  const leaves = [];
+  const structural = [];
 
   const walk = (dir, fsSegments, urlSegments) => {
-    const entries = fs.readdirSync(dir, { withFileTypes: true });
-    for (const entry of entries) {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       const fullPath = path.join(dir, entry.name);
       if (entry.isDirectory()) {
         if (entry.name.startsWith("_") || entry.name === "node_modules") continue;
-        if (entry.name.startsWith("(")) {
-          if (webOnlyGroups.has(entry.name.toLowerCase())) continue;
+        if (entry.name.startsWith("(") || entry.name.startsWith("@")) {
+          if (excludeGroups.has(entry.name.toLowerCase())) continue;
           walk(fullPath, [...fsSegments, entry.name], urlSegments);
           continue;
         }
         const nextUrl = `/${[...urlSegments, entry.name].join("/")}`;
-        if (
-          webOnlyPatterns.some((p) => matchesPattern(nextUrl, p)) ||
-          excludePatterns.some((p) => matchesPattern(nextUrl, p))
-        ) {
-          continue;
-        }
+        if (excludePaths.some((p) => normalizeUrlPath(p) !== "/" && matchesPattern(nextUrl, p))) continue;
         walk(fullPath, [...fsSegments, entry.name], [...urlSegments, entry.name]);
       } else if (entry.isFile() && ROUTE_FILE_RE.test(entry.name)) {
-        const routeUrl = urlSegments.length === 0 ? "/" : `/${urlSegments.join("/")}`;
-        if (
-          webOnlyPatterns.some((p) => matchesPattern(routeUrl, p)) ||
-          excludePatterns.some((p) => matchesPattern(routeUrl, p))
-        ) {
+        const urlPath = urlSegments.length === 0 ? "/" : `/${urlSegments.join("/")}`;
+        const item = { sourceFile: fullPath, fileName: entry.name, fsSegments, urlPath };
+        if (!LEAF_FILE_RE.test(entry.name)) {
+          structural.push(item);
           continue;
         }
-        collected.push({
-          sourceFile: fullPath,
-          fileName: entry.name,
-          fsSegments,
-          urlPath: routeUrl,
-        });
+        if (excludePaths.some((p) => matchesPattern(urlPath, p))) continue;
+        if (include.length > 0) {
+          const inGroup = fsSegments.some((seg) => includeGroups.has(seg.toLowerCase()));
+          if (!inGroup && !includePaths.some((p) => matchesPattern(urlPath, p))) continue;
+        }
+        leaves.push(item);
       }
     }
   };
-
   walk(rootAppDir, [], []);
-  return collected;
+
+  const keptStructural = structural.filter(
+    (s) => s.fsSegments.length === 0 || leaves.some((l) => s.fsSegments.every((seg, i) => l.fsSegments[i] === seg))
+  );
+  return [...keptStructural, ...leaves];
+}
+
+/** Where the User model of the web project lives (for offline auto login). */
+function findUserModel(cwd, config) {
+  if (config.autoLogin.model) {
+    const p = path.resolve(cwd, config.autoLogin.model);
+    return fs.existsSync(p) ? p : null;
+  }
+  for (const base of ["src/models", "models"]) {
+    for (const ext of ["js", "ts", "jsx", "tsx"]) {
+      const p = path.join(cwd, base, `user.${ext}`);
+      if (fs.existsSync(p)) return p;
+    }
+  }
+  return null;
+}
+
+/** desktop/main/runtime.json: what the Electron main process needs from seip.desktop.json. */
+export function writeDesktopRuntime(cwd = process.cwd(), config = loadDesktopConfig(cwd)) {
+  const root = path.resolve(cwd);
+  const pkg = readJson(path.join(root, "desktop", "package.json")) || {};
+  const runtime = {
+    productName: config.productName || pkg.build?.productName || pkg.name || "App",
+    startRoute: config.startRoute,
+    autoLogin: { enabled: config.autoLogin.enabled, loginRoutes: config.autoLogin.loginRoutes },
+    menu: { go: config.menu.go.filter((i) => i && i.label && i.route) },
+    window: config.window,
+    themeStorageKey: config.themeStorageKey,
+  };
+  const file = path.join(root, "desktop", "main", "runtime.json");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, `${JSON.stringify(runtime, null, 2)}\n`, "utf8");
+  return runtime;
 }
 
 /**
- * Synchronizes shared routes from the main Next.js `app/` into `desktop/app/` using
- * lightweight re-export shims (zero code copying). Respects:
- * - `webOnly` route groups (default `(web)`) and URL prefixes (excluded from Desktop)
- * - `exclude` patterns (excluded from Desktop)
- * - `links`: declarative route mappings (e.g. `{ "/": "/dashboard", "/desktop/profile": "/dashboard/profile" }`)
- * - Custom hand-written desktop-only files in `desktop/app/` (never overwritten)
- *
- * @param {Object} [options={}]
+ * Synchronizes routes from the web App Router into `desktop/app/` with re-export shims (zero code
+ * copying), following desktop/seip.desktop.json:
+ * - `routes.include` / `routes.exclude`: URL paths, prefixes with `*` and route groups like "(auth)"
+ * - `links`: `{ "/desktop/profile": "/dashboard/profile" }`
+ * - `startRoute`: "/" redirects there when the home page is not part of the desktop app
+ * - `autoLogin.enabled`: adds the /desktop-session route (offline local session)
+ * Hand-written files in desktop/app/ are never overwritten.
  */
 export function syncDesktopRoutes(options = {}) {
   const cwd = path.resolve(options.cwd || process.cwd());
   const log = options.silent ? () => {} : console.log;
   const desktopDir = path.join(cwd, "desktop");
-  const cfgPath = path.join(desktopDir, "seip.desktop.json");
-  const cfg = {
-    appDir: fs.existsSync(path.join(cwd, "src", "app")) ? "src/app" : "app",
-    desktopAppDir: "app",
-    webOnly: ["(web)"],
-    desktopOnly: ["(desktop)"],
-    exclude: [],
-    links: {},
-    ...(readJson(cfgPath) || {}),
-    ...(options.config || {}),
-  };
+  const config = { ...loadDesktopConfig(cwd), ...(options.config || {}) };
 
-  const rootAppDir = path.resolve(cwd, cfg.appDir);
-  const desktopAppDir = path.resolve(desktopDir, cfg.desktopAppDir || "app");
+  const rootAppDir = path.resolve(cwd, config.appDir);
+  const desktopAppDir = path.resolve(desktopDir, config.desktopAppDir || "app");
   fs.mkdirSync(desktopAppDir, { recursive: true });
 
-  const webOnlyGroups = new Set(
-    (cfg.webOnly || [])
-      .filter((x) => typeof x === "string" && x.startsWith("("))
-      .map((x) => x.toLowerCase())
-  );
-  webOnlyGroups.add("(web)");
+  const desired = new Map(); // destAbsPath -> content
+  const shimFor = (dest, source) => desired.set(dest, buildReexportShim(dest, source));
 
-  const webOnlyPatterns = (cfg.webOnly || []).filter((x) => typeof x === "string" && !x.startsWith("("));
-  const excludePatterns = (cfg.exclude || []).filter((x) => typeof x === "string");
-
-  const desiredShims = new Map(); // destAbsPath -> sourceAbsPath
-
-  // 1. Auto-shared routes from rootAppDir (excluding webOnly & exclude)
-  const sharedEntries = walkSourceRoutes(rootAppDir, webOnlyGroups, webOnlyPatterns, excludePatterns);
-  for (const item of sharedEntries) {
-    // Strip route groups like (shared)/(desktop) when mapping to desktop/app
-    const cleanSegments = item.fsSegments.filter((seg) => !seg.startsWith("("));
-    const destPath = path.join(desktopAppDir, ...cleanSegments, item.fileName);
-    if (!desiredShims.has(destPath)) {
-      desiredShims.set(destPath, item.sourceFile);
-    }
+  for (const item of collectRoutes(rootAppDir, config.routes)) {
+    const segments = item.fsSegments.filter((seg) => !seg.startsWith("("));
+    const dest = path.join(desktopAppDir, ...segments, item.fileName);
+    if (!desired.has(dest)) shimFor(dest, item.sourceFile);
   }
 
-  // 2. Declarative route links (e.g. { "/": "/dashboard", "/desktop/profile": "/dashboard/profile" })
-  //    Links override shared defaults at the same target path and can target any source route in rootAppDir.
-  const allRootPages = walkSourceRoutes(rootAppDir, new Set(), [], []);
+  // Declarative links (can point to any route of the web app, even excluded ones)
   const byUrlPath = new Map();
-  for (const entry of allRootPages) {
+  for (const entry of collectRoutes(rootAppDir, {})) {
     if (!byUrlPath.has(entry.urlPath)) byUrlPath.set(entry.urlPath, []);
     byUrlPath.get(entry.urlPath).push(entry);
   }
-
   const linked = [];
-  for (const [targetRouteRaw, sourceRouteRaw] of Object.entries(cfg.links || {})) {
+  for (const [targetRouteRaw, sourceRouteRaw] of Object.entries(config.links || {})) {
     const targetUrl = normalizeUrlPath(targetRouteRaw);
     const sourceUrl = normalizeUrlPath(sourceRouteRaw);
-    const matches = byUrlPath.get(sourceUrl) || [];
     const targetSegs = targetUrl === "/" ? [] : targetUrl.slice(1).split("/");
-    for (const m of matches) {
-      // Link page / loading / error / route files (skip root layout unless explicitly matched)
-      if (m.fileName.startsWith("layout.") && targetUrl !== sourceUrl) continue;
-      const destPath = path.join(desktopAppDir, ...targetSegs, m.fileName);
-      desiredShims.set(destPath, m.sourceFile);
+    for (const m of byUrlPath.get(sourceUrl) || []) {
+      if (!LEAF_FILE_RE.test(m.fileName) && targetUrl !== sourceUrl) continue;
+      const base = m.fileName.replace(/\.(jsx?|tsx?)$/, "");
+      for (const ext of ["js", "jsx", "ts", "tsx"]) desired.delete(path.join(desktopAppDir, ...targetSegs, `${base}.${ext}`));
+      shimFor(path.join(desktopAppDir, ...targetSegs, m.fileName), m.sourceFile);
       linked.push({ from: sourceUrl, to: targetUrl, file: m.fileName });
+    }
+  }
+
+  const hasHomePage =
+    [...desired.keys()].some((d) => path.dirname(d) === desktopAppDir && /^page\./.test(path.basename(d))) ||
+    ["js", "jsx", "ts", "tsx"].some((ext) => {
+      const f = path.join(desktopAppDir, `page.${ext}`);
+      return fs.existsSync(f) && !isAutoGeneratedShim(f);
+    });
+
+  // "/" → startRoute when the home page is not part of the desktop app
+  if (config.startRoute !== "/" && !hasHomePage) {
+    desired.set(
+      path.join(desktopAppDir, "page.js"),
+      `${AUTO_SHIM_BANNER}\nimport { redirect } from "next/navigation";\n\nexport default function DesktopHome() {\n  redirect(${JSON.stringify(config.startRoute)});\n}\n`
+    );
+  }
+
+  // Offline auto login route
+  const warnings = [];
+  if (config.autoLogin.enabled) {
+    const modelFile = findUserModel(cwd, config);
+    const dest = path.join(desktopAppDir, "desktop-session", "route.js");
+    if (!modelFile) {
+      warnings.push("autoLogin está activo pero no se encontró el modelo User (models/user.js): indica autoLogin.model en seip.desktop.json.");
+    } else {
+      let spec = toPosix(path.relative(path.dirname(dest), modelFile)).replace(/\.(jsx?|tsx?)$/, "");
+      if (!spec.startsWith(".")) spec = `./${spec}`;
+      const { email, name, role, scope, cookieKey, expiresIn } = config.autoLogin;
+      const fields = { email, name, role, scope, cookieKey, expiresIn, startRoute: config.startRoute };
+      desired.set(
+        dest,
+        `${AUTO_SHIM_BANNER}
+// Offline auto login (seip.desktop.json → autoLogin). Only the Electron main process knows the
+// per-launch token, so other programs cannot open a session here.
+import { createDesktopSessionHandler } from "@seip/nextjs/core/desktop-runtime.js";
+import * as userModule from ${JSON.stringify(spec)};
+
+export const GET = createDesktopSessionHandler({
+  User: userModule.User || userModule.default,
+${Object.entries(fields).map(([k, v]) => `  ${k}: ${JSON.stringify(v)},`).join("\n")}
+});
+`
+      );
     }
   }
 
@@ -199,703 +364,277 @@ export function syncDesktopRoutes(options = {}) {
   const preservedManual = [];
   const removed = [];
 
-  // Write desired shims (never overwrite manual desktop-only files)
-  for (const [destPath, sourceFile] of desiredShims.entries()) {
+  for (const [destPath, content] of desired.entries()) {
     fs.mkdirSync(path.dirname(destPath), { recursive: true });
-    const shimContent = buildReexportShim(destPath, sourceFile);
+    const rel = toPosix(path.relative(cwd, destPath));
     if (fs.existsSync(destPath)) {
       if (!isAutoGeneratedShim(destPath)) {
-        preservedManual.push(path.relative(cwd, destPath).split(path.sep).join("/"));
+        preservedManual.push(rel);
         continue;
       }
-      const existing = fs.readFileSync(destPath, "utf8");
-      if (existing !== shimContent) {
-        fs.writeFileSync(destPath, shimContent, "utf8");
-        updated.push(path.relative(cwd, destPath).split(path.sep).join("/"));
+      if (fs.readFileSync(destPath, "utf8") !== content) {
+        fs.writeFileSync(destPath, content, "utf8");
+        updated.push(rel);
       }
     } else {
-      fs.writeFileSync(destPath, shimContent, "utf8");
-      created.push(path.relative(cwd, destPath).split(path.sep).join("/"));
+      fs.writeFileSync(destPath, content, "utf8");
+      created.push(rel);
     }
   }
 
-  // Clean up stale auto-generated shims that are no longer desired
   const cleanStale = (dir) => {
     if (!fs.existsSync(dir)) return;
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       const full = path.join(dir, entry.name);
-      if (entry.isDirectory()) {
-        cleanStale(full);
-      } else if (entry.isFile() && isAutoGeneratedShim(full) && !desiredShims.has(full)) {
+      if (entry.isDirectory()) cleanStale(full);
+      else if (entry.isFile() && isAutoGeneratedShim(full) && !desired.has(full)) {
         fs.rmSync(full, { force: true });
-        removed.push(path.relative(cwd, full).split(path.sep).join("/"));
+        removed.push(toPosix(path.relative(cwd, full)));
         cleanupEmptyDirs(path.dirname(full), desktopAppDir);
       }
     }
   };
   cleanStale(desktopAppDir);
 
-  log(colors.bold.green(`\n[OK] Rutas Desktop sincronizadas en ./${path.relative(cwd, desktopAppDir).split(path.sep).join("/")}/`));
-  log(colors.gray(`  Shims creados: ${created.length} · actualizados: ${updated.length} · eliminados: ${removed.length} · manuales respetados: ${preservedManual.length}`));
-  if (linked.length > 0) {
-    log(colors.cyan(`  Enlaces directos: ${linked.map((l) => `${l.from} -> ${l.to}`).join(", ")}`));
-  }
+  if (fs.existsSync(path.join(desktopDir, "main"))) writeDesktopRuntime(cwd, config);
 
-  return {
-    desktopAppDir,
-    created,
-    updated,
-    removed,
-    preservedManual,
-    linked,
-  };
+  log(colors.bold.green(`\n[OK] Rutas Desktop sincronizadas en ./${toPosix(path.relative(cwd, desktopAppDir))}/`));
+  log(colors.gray(`  Shims creados: ${created.length} · actualizados: ${updated.length} · eliminados: ${removed.length} · manuales respetados: ${preservedManual.length}`));
+  if (linked.length > 0) log(colors.cyan(`  Enlaces directos: ${linked.map((l) => `${l.from} -> ${l.to}`).join(", ")}`));
+  if (config.startRoute !== "/" || config.autoLogin.enabled) {
+    log(colors.gray(`  Inicio: ${config.startRoute}${config.autoLogin.enabled ? " · auto login offline activo" : ""}`));
+  }
+  for (const w of warnings) log(colors.yellow(`  [WARN] ${w}`));
+
+  return { desktopAppDir, created, updated, removed, preservedManual, linked, warnings };
+}
+
+function renderTemplate(file, vars = {}) {
+  let text = fs.readFileSync(path.join(TEMPLATE_DIR, file), "utf8");
+  for (const [k, v] of Object.entries(vars)) text = text.split(`{{${k}}}`).join(v);
+  return text;
 }
 
 /**
- * Scaffolds scalable Electron desktop integration with:
- * - Separate `desktop/` Next.js app that re-exports shared routes via `desktop:sync` (zero code copying)
- * - Support for `webOnly` / `desktopOnly` / `links` route mapping in `desktop/seip.desktop.json`
- * - Secure `preload.js` (`window.seipDesktop` via contextBridge + sandbox)
- * - Multi-platform builds (Windows NSIS, Windows Portable, macOS zip, Linux AppImage/tar.gz)
+ * Scaffolds the Electron desktop edition in desktop/:
+ * - Separate Next.js app that re-exports the web routes (`desktop:sync`, zero code copying)
+ * - seip.desktop.json: start route, routes include/exclude, offline auto login, env allowlist,
+ *   database seeds, "Ir" menu items, window size
+ * - Native menu, context menu, Manual / Acerca de (desktop/docs/*.md) and Preferences
+ * - Secure preload (`window.seipDesktop`), packaged server with migrations and no secrets
+ * Existing files you can edit are kept unless `force` (then a .bak copy is written).
  */
 export function makeDesktop(options = {}) {
   const cwd = path.resolve(options.cwd || process.cwd());
   const log = options.silent ? () => {} : console.log;
+  const force = Boolean(options.force);
   const env = parseEnv(path.join(cwd, ".env"));
   const pkg = readJson(path.join(cwd, "package.json")) || {};
-  const appName = (env.APP_NAME || env.TITLE || pkg.name || path.basename(cwd) || "next-app")
+  const appName = (env.APP_NAME || pkg.name || path.basename(cwd) || "next-app")
     .toLowerCase()
     .replace(/^@/, "")
     .replace(/[^a-z0-9_-]/g, "-");
+  const productName =
+    appName
+      .split(/[-_]+/)
+      .filter(Boolean)
+      .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+      .join(" ") || "App";
 
   const hasSrc = fs.existsSync(path.join(cwd, "src"));
   const isTs = fs.existsSync(path.join(cwd, "tsconfig.json"));
-
+  const appDirRel = fs.existsSync(path.join(cwd, "src", "app")) ? "src/app" : "app";
   const desktopDir = path.join(cwd, "desktop");
-  const scriptsDir = path.join(desktopDir, "scripts");
-  const mainDir = path.join(desktopDir, "main");
-  const desktopAppDir = path.join(desktopDir, "app");
-
   fs.mkdirSync(desktopDir, { recursive: true });
-  fs.mkdirSync(scriptsDir, { recursive: true });
-  fs.mkdirSync(mainDir, { recursive: true });
-  fs.mkdirSync(desktopAppDir, { recursive: true });
 
-  // 1. desktop/seip.desktop.json (declarative shared/web/desktop routes + route links)
-  const desktopConfigPath = path.join(desktopDir, "seip.desktop.json");
-  if (!fs.existsSync(desktopConfigPath) || options.force) {
-    const desktopRouteConfig = {
-      appDir: hasSrc ? "src/app" : "app",
-      desktopAppDir: "app",
-      webOnly: ["(web)", "/pricing", "/blog"],
-      desktopOnly: ["(desktop)", "/desktop"],
-      exclude: [],
-      links: {
-        // Ejemplo: en Desktop "/" abre directamente "/dashboard" (sin duplicar código):
-        // "/": "/dashboard",
-        // "/desktop/dashboard": "/dashboard",
-        // "/desktop/profile": "/dashboard/profile"
-      },
-    };
-    fs.writeFileSync(desktopConfigPath, JSON.stringify(desktopRouteConfig, null, 2) + "\n", "utf-8");
-  }
-
-  // 2. desktop/next.config.mjs (imports shared pages/services/models directly from ../src)
-  const nextConfigContent = `import path from "node:path";
-import { fileURLToPath } from "node:url";
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const rootDir = path.resolve(__dirname, "..");
-const rootSrc = path.resolve(rootDir, ${JSON.stringify(hasSrc ? "src" : ".")});
-
-/** @type {import('next').NextConfig} */
-const nextConfig = {
-  output: "standalone",
-  // AGENTS.md lives in the web project, not in desktop/.
-  agentRules: false,
-  // The desktop app re-exports pages from the web project (../): both Turbopack (default in
-  // Next.js 16) and output tracing must see the parent folder and its node_modules.
-  outputFileTracingRoot: rootDir,
-  turbopack: {
-    root: rootDir,
-  },
-  experimental: {
-    externalDir: true,
-    agentUpgrade: false,
-  },
-  env: {
-    DESKTOP_MODE: "true",
-    NEXT_PUBLIC_DESKTOP_MODE: "true",
-  },
-  // Only used with \`next build --webpack\`; Turbopack resolves @/* through jsconfig/tsconfig.
-  webpack: (config) => {
-    config.resolve.alias["@"] = rootSrc;
-    return config;
-  },
-};
-
-export default nextConfig;
-`;
-  fs.writeFileSync(path.join(desktopDir, "next.config.mjs"), nextConfigContent, "utf-8");
-
-  // 3. desktop/jsconfig.json or tsconfig.json (so @/* resolves to ../src/*)
-  const aliasCfgPath = path.join(desktopDir, isTs ? "tsconfig.json" : "jsconfig.json");
-  if (!fs.existsSync(aliasCfgPath) || options.force) {
-    const aliasCfg = {
-      compilerOptions: {
-        baseUrl: ".",
-        paths: {
-          "@/*": [hasSrc ? "../src/*" : "../*"],
-        },
-      },
-    };
-    fs.writeFileSync(aliasCfgPath, JSON.stringify(aliasCfg, null, 2) + "\n", "utf-8");
-  }
-
-  // 4. desktop/package.json
-  const desktopPkg = {
-    name: `${appName}-desktop`,
-    version: pkg.version || env.VERSION || "1.0.0",
-    description: `${appName} Desktop Edition (Windows, macOS, Linux)`,
-    main: "main/background.js",
-    type: "module",
-    private: true,
-    scripts: {
-      "sync:routes": "node scripts/sync-routes.js",
-      "build:next": "node scripts/sync-routes.js && node scripts/next.js build",
-      "prepare:server": "node scripts/prepare-server.js",
-      dev: "node scripts/dev.js",
-      start: "node scripts/prepare-server.js && cross-env DESKTOP_SERVER=local electron .",
-      build: "node scripts/prepare-server.js && electron-builder",
-      "build:dir": "node scripts/prepare-server.js && electron-builder --dir",
-      "build:win": "node scripts/prepare-server.js && electron-builder --win nsis --x64",
-      "build:portable": "node scripts/prepare-server.js && electron-builder --win portable --x64",
-      "build:mac": "node scripts/prepare-server.js && electron-builder --mac zip",
-      "build:linux": "node scripts/prepare-server.js && electron-builder --linux AppImage tar.gz",
-      "build:all": "node scripts/prepare-server.js && electron-builder --win --mac --linux",
-    },
-    build: {
-      appId: `com.seip.${appName}`,
-      productName: appName.charAt(0).toUpperCase() + appName.slice(1),
-      directories: {
-        output: "dist",
-      },
-      files: ["main/**/*", "package.json"],
-      extraResources: [
-        {
-          from: "server",
-          to: "server",
-          filter: ["**/*", "!**/*-wal", "!**/*-shm", "!**/.env*.local"],
-        },
-        // electron-builder skips node_modules in extraResources unless they are listed on their own.
-        {
-          from: "server/node_modules",
-          to: "server/node_modules",
-          filter: ["**/*"],
-        },
-        {
-          from: "database",
-          to: "database",
-          filter: ["**/*", "!**/*-wal", "!**/*-shm"],
-        },
-      ],
-      win: {
-        target: [
-          { target: "nsis", arch: ["x64"] },
-          { target: "portable", arch: ["x64"] },
-        ],
-      },
-      mac: {
-        target: ["zip"],
-      },
-      linux: {
-        target: ["AppImage", "tar.gz"],
-        category: "Utility",
-      },
-      nsis: {
-        oneClick: false,
-        perMachine: false,
-        allowToChangeInstallationDirectory: true,
-        createDesktopShortcut: true,
-        createStartMenuShortcut: true,
-        artifactName: "${productName}-Setup-${version}.${ext}",
-      },
-      portable: {
-        artifactName: "${productName}-Portable-${version}.${ext}",
-      },
-      asar: true,
-    },
-    dependencies: {},
-    devDependencies: {
-      electron: "^45.0.0",
-      "electron-builder": "^26.0.0",
-      "cross-env": "^10.0.0",
-    },
+  const written = [];
+  const skipped = [];
+  const backedUp = [];
+  const writeFile = (rel, content, { always = false } = {}) => {
+    const dest = path.join(desktopDir, rel);
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    if (fs.existsSync(dest)) {
+      const existing = fs.readFileSync(dest, "utf8");
+      if (existing === content) return;
+      if (!force && !always) {
+        skipped.push(`desktop/${rel}`);
+        return;
+      }
+      if (!always) {
+        fs.writeFileSync(`${dest}.bak`, existing, "utf8");
+        backedUp.push(`desktop/${rel}.bak`);
+      }
+    }
+    fs.writeFileSync(dest, content, "utf8");
+    written.push(`desktop/${rel}`);
   };
 
-  fs.writeFileSync(path.join(desktopDir, "package.json"), JSON.stringify(desktopPkg, null, 2) + "\n", "utf-8");
-
-  // 5. desktop/scripts/sync-routes.js
-  const syncScriptContent = `import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { syncDesktopRoutes } from "@seip/nextjs/core/cli/desktop.js";
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const rootDir = path.resolve(__dirname, "..", "..");
-
-syncDesktopRoutes({ cwd: rootDir });
-`;
-  fs.writeFileSync(path.join(scriptsDir, "sync-routes.js"), syncScriptContent, "utf-8");
-
-  // 5b. desktop/scripts/next.js: runs the Next.js CLI installed in the web project (../node_modules)
-  const nextRunnerContent = `import { spawn } from "node:child_process";
-import { createRequire } from "node:module";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-
-const desktopDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const require = createRequire(path.join(desktopDir, "package.json"));
-const nextBin = require.resolve("next/dist/bin/next");
-
-const child = spawn(process.execPath, [nextBin, ...process.argv.slice(2)], { cwd: desktopDir, stdio: "inherit" });
-child.on("exit", (code) => process.exit(code ?? 1));
-`;
-  fs.writeFileSync(path.join(scriptsDir, "next.js"), nextRunnerContent, "utf-8");
-
-  // 5c. desktop/scripts/dev.js: sync routes + Next dev server of desktop/ + Electron, in one command
-  const devScriptContent = `import { spawn, spawnSync } from "node:child_process";
-import fs from "node:fs";
-import http from "node:http";
-import net from "node:net";
-import path from "node:path";
-import { createRequire } from "node:module";
-import { fileURLToPath } from "node:url";
-import { syncDesktopRoutes } from "@seip/nextjs/core/cli/desktop.js";
-
-const desktopDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const rootDir = path.resolve(desktopDir, "..");
-const require = createRequire(path.join(desktopDir, "package.json"));
-
-syncDesktopRoutes({ cwd: rootDir });
-
-// Same .env as the web project (JWT_SECRET, DB_FILE...) and the same development database.
-function readEnv(file) {
-  const out = {};
-  if (!fs.existsSync(file)) return out;
-  for (const line of fs.readFileSync(file, "utf8").split(/\\r?\\n/)) {
-    const m = line.match(/^\\s*([A-Za-z_][A-Za-z0-9_]*)\\s*=\\s*(.*)\\s*$/);
-    if (m) out[m[1]] = m[2].replace(/^(["'])(.*)\\1$/, "$2");
-  }
-  return out;
-}
-
-function freePort(preferred) {
-  return new Promise((resolve) => {
-    const srv = net.createServer();
-    srv.once("error", () => {
-      const any = net.createServer();
-      any.listen(0, "127.0.0.1", () => {
-        const { port } = any.address();
-        any.close(() => resolve(port));
-      });
-    });
-    srv.listen(preferred, "127.0.0.1", () => srv.close(() => resolve(preferred)));
-  });
-}
-
-function waitFor(url, timeoutMs = 120000) {
-  const deadline = Date.now() + timeoutMs;
-  return new Promise((resolve, reject) => {
-    const attempt = () => {
-      const req = http.get(url, (res) => {
-        res.resume();
-        resolve();
-      });
-      req.on("error", () => (Date.now() > deadline ? reject(new Error("Next.js dev no respondió a tiempo")) : setTimeout(attempt, 300)));
-      req.setTimeout(5000, () => req.destroy());
+  // 1. seip.desktop.json (never overwritten: it is your configuration)
+  const configPath = path.join(desktopDir, "seip.desktop.json");
+  if (!fs.existsSync(configPath)) {
+    const hasDashboard = fs.existsSync(path.join(cwd, appDirRel, "dashboard"));
+    const config = {
+      productName,
+      appDir: appDirRel,
+      desktopAppDir: "app",
+      startRoute: hasDashboard ? "/dashboard" : "/",
+      routes: { include: [], exclude: ["/admin", "/api/admin"] },
+      autoLogin: { enabled: false, email: "usuario@local.desktop", name: "Usuario", role: "user" },
+      env: { include: DEFAULT_ENV_INCLUDE },
+      database: { seed: false, template: null },
+      menu: { go: hasDashboard ? [{ label: "Panel", route: "/dashboard", accelerator: "CmdOrCtrl+1" }] : [] },
+      window: { width: 1280, height: 800, minWidth: 900, minHeight: 600 },
+      links: {},
     };
-    attempt();
-  });
-}
-
-function killTree(child) {
-  if (!child || child.exitCode !== null) return;
-  if (process.platform === "win32") spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" });
-  else child.kill("SIGTERM");
-}
-
-const env = {
-  ...readEnv(path.join(rootDir, ".env")),
-  ...process.env,
-  DESKTOP_MODE: "true",
-  USER_DATA_PATH: process.env.USER_DATA_PATH || rootDir,
-};
-const port = await freePort(Number(process.env.DESKTOP_DEV_PORT || 3210));
-const url = \`http://localhost:\${port}\`;
-
-console.log(\`[DESKTOP] Iniciando Next.js dev de desktop/ en \${url}...\`);
-const nextBin = require.resolve("next/dist/bin/next");
-const next = spawn(process.execPath, [nextBin, "dev", "-p", String(port)], { cwd: desktopDir, env, stdio: "inherit" });
-let electron = null;
-const stop = (code = 0) => {
-  killTree(electron);
-  killTree(next);
-  process.exit(code);
-};
-next.on("exit", (code) => {
-  if (electron) killTree(electron);
-  process.exit(code ?? 1);
-});
-process.on("SIGINT", () => stop(0));
-process.on("SIGTERM", () => stop(0));
-
-try {
-  await waitFor(url);
-} catch (err) {
-  console.error(\`[DESKTOP ERROR] \${err.message}\`);
-  stop(1);
-}
-
-console.log("[DESKTOP] Abriendo Electron...");
-const electronBin = require("electron");
-electron = spawn(electronBin, ["."], { cwd: desktopDir, env: { ...env, DEV_URL: url }, stdio: "inherit" });
-electron.on("exit", (code) => stop(code ?? 0));
-`;
-  fs.writeFileSync(path.join(scriptsDir, "dev.js"), devScriptContent, "utf-8");
-
-  // 6. desktop/scripts/prepare-server.js (supports dedicated desktop/.next/standalone OR root .next/standalone)
-  const prepareServerContent = `import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const desktopDir = path.resolve(__dirname, "..");
-const rootDir = path.resolve(desktopDir, "..");
-
-const desktopStandalone = path.join(desktopDir, ".next", "standalone");
-const rootStandalone = path.join(rootDir, ".next", "standalone");
-// With outputFileTracingRoot = web project, the desktop server lives in standalone/desktop/server.js.
-function findServerEntry(standalone) {
-  for (const rel of ["server.js", path.join(path.basename(desktopDir), "server.js")]) {
-    if (fs.existsSync(path.join(standalone, rel))) return rel;
+    fs.writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, "utf8");
+    written.push("desktop/seip.desktop.json");
   }
-  return null;
-}
-const useDedicatedBuild = Boolean(findServerEntry(desktopStandalone));
-const standaloneDir = useDedicatedBuild ? desktopStandalone : rootStandalone;
-const serverEntry = findServerEntry(standaloneDir);
-const serverAppDir = serverEntry ? path.join(standaloneDir, path.dirname(serverEntry)) : standaloneDir;
-const staticSource = useDedicatedBuild
-  ? path.join(desktopDir, ".next", "static")
-  : path.join(rootDir, ".next", "static");
 
-const destServerDir = path.join(desktopDir, "server");
-const destDbDir = path.join(desktopDir, "database");
+  // 2. Next.js app of desktop/
+  writeFile("next.config.mjs", renderTemplate("next.config.mjs", { ROOT_SRC: JSON.stringify(hasSrc ? "src" : ".") }));
+  writeFile("instrumentation.js", renderTemplate("instrumentation.js"));
+  writeFile(
+    isTs ? "tsconfig.json" : "jsconfig.json",
+    `${JSON.stringify({ compilerOptions: { baseUrl: ".", paths: { "@/*": [hasSrc ? "../src/*" : "../*"] } } }, null, 2)}\n`
+  );
 
-console.log(\`[PREPARE] Preparando servidor standalone de Next.js (\${useDedicatedBuild ? "desktop/.next" : "root .next"})...\`);
-
-if (!serverEntry) {
-  console.error("[PREPARE ERROR] No se encontró .next/standalone/server.js.");
-  console.log("Ejecuta 'npm run build:next' dentro de desktop/ (build separado) o 'npm run build' en la raíz.");
-  process.exit(1);
-}
-
-// 1. static y public
-const copies = [
-  [staticSource, path.join(serverAppDir, ".next", "static")],
-  [path.join(rootDir, "public"), path.join(serverAppDir, "public")],
-];
-for (const [from, to] of copies) {
-  if (fs.existsSync(from)) {
-    fs.mkdirSync(to, { recursive: true });
-    fs.cpSync(from, to, { recursive: true });
+  // 3. Scripts (managed by @seip/nextjs: always refreshed)
+  for (const f of ["dev.js", "next.js", "prepare-server.js", "sync-routes.js"]) {
+    writeFile(`scripts/${f}`, renderTemplate(`scripts/${f}`), { always: true });
   }
-}
 
-// 2. Limpiar desktop/server previo y copiar
-fs.rmSync(destServerDir, { recursive: true, force: true });
-fs.mkdirSync(destServerDir, { recursive: true });
-console.log("[PREPARE] Copiando servidor a desktop/server...");
-fs.cpSync(standaloneDir, destServerDir, { recursive: true, dereference: true });
-fs.rmSync(path.join(destServerDir, "database"), { recursive: true, force: true });
-// Never ship development secrets: the app generates its own JWT_SECRET in userData.
-for (const dir of [destServerDir, path.join(destServerDir, path.dirname(serverEntry))]) {
-  for (const name of [".env", ".env.local", ".env.development", ".env.development.local"]) {
-    fs.rmSync(path.join(dir, name), { force: true });
+  // 4. Electron main process (yours to customize: kept unless --force)
+  for (const f of ["background.js", "preload.cjs", "markdown.js", "preferences.html", "preferences.js"]) {
+    writeFile(`main/${f}`, renderTemplate(`main/${f}`));
   }
-}
-fs.writeFileSync(path.join(destServerDir, "seip-server.json"), JSON.stringify({ entry: serverEntry.split(path.sep).join("/") }, null, 2));
+  const oldPreload = path.join(desktopDir, "main", "preload.js");
+  if (fs.existsSync(oldPreload) && /background\.js/.test(written.join(" "))) {
+    fs.renameSync(oldPreload, `${oldPreload}.bak`);
+    backedUp.push("desktop/main/preload.js.bak");
+  }
 
-// 3. Plantilla de base de datos
-fs.rmSync(destDbDir, { recursive: true, force: true });
-fs.mkdirSync(destDbDir, { recursive: true });
-const dbFile = path.basename(process.env.DB_FILE || "app.db");
-const rootDb = path.join(rootDir, "database", dbFile);
-if (fs.existsSync(rootDb)) {
-  fs.copyFileSync(rootDb, path.join(destDbDir, dbFile));
-  console.log(\`[PREPARE] Plantilla de BD copiada: database/\${dbFile}\`);
-} else {
-  console.warn(\`[PREPARE WARN] No existe database/\${dbFile}: la app arrancará con la BD vacía. Ejecuta 'npx seip migrate'.\`);
-}
+  // 5. Docs (Manual / Acerca de): created once, they are yours to edit
+  const docVars = {
+    PRODUCT_NAME: productName,
+    DESCRIPTION: pkg.description || `${productName} — edición de escritorio.`,
+    YEAR: String(new Date().getFullYear()),
+  };
+  for (const f of ["manual.md", "about.md"]) {
+    const dest = path.join(desktopDir, "docs", f);
+    if (!fs.existsSync(dest)) {
+      fs.mkdirSync(path.dirname(dest), { recursive: true });
+      fs.writeFileSync(dest, renderTemplate(`docs/${f}`, docVars), "utf8");
+      written.push(`desktop/docs/${f}`);
+    }
+  }
 
-// 4. Addons nativos warning
-for (const name of ["better-sqlite3"]) {
-  if (fs.existsSync(path.join(destServerDir, "node_modules", name))) {
-    console.warn(
-      \`[PREPARE WARN] '\${name}' es un addon nativo compilado para Node, no para Electron. \` +
-        "Usa el driver nativo node:sqlite (por defecto) o recompílalo con @electron/rebuild."
+  // 6. desktop/package.json (merged: your fields and dependencies are kept)
+  const pkgPath = path.join(desktopDir, "package.json");
+  const existingPkg = readJson(pkgPath) || {};
+  const scripts = {
+    "sync:routes": "node scripts/sync-routes.js",
+    "build:next": "node scripts/sync-routes.js && node scripts/next.js build",
+    "prepare:server": "node scripts/prepare-server.js",
+    dev: "node scripts/dev.js",
+    start: "node scripts/prepare-server.js && cross-env DESKTOP_SERVER=local electron .",
+    build: "node scripts/prepare-server.js && electron-builder",
+    "build:dir": "node scripts/prepare-server.js && electron-builder --dir",
+    "build:win": "node scripts/prepare-server.js && electron-builder --win nsis --x64",
+    "build:portable": "node scripts/prepare-server.js && electron-builder --win portable --x64",
+    "build:mac": "node scripts/prepare-server.js && electron-builder --mac zip",
+    "build:linux": "node scripts/prepare-server.js && electron-builder --linux AppImage tar.gz",
+    "build:all": "node scripts/prepare-server.js && electron-builder --win --mac --linux",
+  };
+  const extraResources = [
+    { from: "server", to: "server", filter: ["**/*", "!**/*-wal", "!**/*-shm", "!**/.env*"] },
+    // electron-builder skips node_modules in extraResources unless they are listed on their own.
+    { from: "server/node_modules", to: "server/node_modules", filter: ["**/*"] },
+    { from: "database", to: "database", filter: ["**/*", "!**/*-wal", "!**/*-shm"] },
+  ];
+  const build = {
+    appId: `com.seip.${appName}`,
+    productName,
+    directories: { output: "dist" },
+    files: ["main/**/*", "docs/**/*", "package.json"],
+    extraResources,
+    win: { target: [{ target: "nsis", arch: ["x64"] }, { target: "portable", arch: ["x64"] }] },
+    mac: { target: ["zip"] },
+    linux: { target: ["AppImage", "tar.gz"], category: "Utility" },
+    nsis: {
+      oneClick: false,
+      perMachine: false,
+      allowToChangeInstallationDirectory: true,
+      createDesktopShortcut: true,
+      createStartMenuShortcut: true,
+      artifactName: "${productName}-Setup-${version}.${ext}",
+    },
+    portable: { artifactName: "${productName}-Portable-${version}.${ext}" },
+    asar: true,
+  };
+  const mergedPkg = {
+    name: `${appName}-desktop`,
+    version: pkg.version || "1.0.0",
+    description: `${productName} — edición de escritorio`,
+    private: true,
+    ...existingPkg,
+    main: "main/background.js",
+    type: "module",
+    scripts: force ? { ...existingPkg.scripts, ...scripts } : { ...scripts, ...existingPkg.scripts },
+    build: existingPkg.build
+      ? {
+          ...existingPkg.build,
+          files: [...new Set([...(existingPkg.build.files || []), ...build.files])],
+          extraResources: force || !existingPkg.build.extraResources ? extraResources : existingPkg.build.extraResources,
+        }
+      : build,
+    devDependencies: { electron: "^45.0.0", "electron-builder": "^26.0.0", "cross-env": "^10.0.0", ...existingPkg.devDependencies },
+  };
+  const pkgText = `${JSON.stringify(mergedPkg, null, 2)}\n`;
+  if (!fs.existsSync(pkgPath) || fs.readFileSync(pkgPath, "utf8") !== pkgText) {
+    fs.writeFileSync(pkgPath, pkgText, "utf8");
+    written.push("desktop/package.json");
+  }
+
+  // 7. .gitignore of desktop/ and an example .env.desktop
+  const gi = path.join(desktopDir, ".gitignore");
+  if (!fs.existsSync(gi)) {
+    fs.writeFileSync(gi, "node_modules/\n.next/\nserver/\ndist/\ndatabase/\nmain/runtime.json\nnext-env.d.ts\n.env.desktop\n", "utf8");
+    written.push("desktop/.gitignore");
+  }
+  const envExample = path.join(desktopDir, ".env.desktop.example");
+  if (!fs.existsSync(envExample)) {
+    fs.writeFileSync(
+      envExample,
+      `# Variables SOLO para la app de escritorio (cópialo a .env.desktop).
+# Todo lo que pongas aquí se empaqueta en la app: NO pongas secretos de servidor
+# (tokens de pago, claves privadas de API, credenciales SMTP...). Cualquiera puede extraerlos.
+# Del .env de la web solo se copian las claves de seip.desktop.json → env.include.
+# DB_TYPE=sqlite
+# DB_FILE=database/app.db
+# NEXT_PUBLIC_API_URL=https://api.tu-dominio.com
+`,
+      "utf8"
     );
+    written.push("desktop/.env.desktop.example");
   }
-}
 
-console.log("[PREPARE OK] Servidor preparado en desktop/server.");
-`;
-  fs.writeFileSync(path.join(scriptsDir, "prepare-server.js"), prepareServerContent, "utf-8");
-
-  // 7. desktop/main/preload.js (secure IPC bridge with contextIsolation + sandbox)
-  const preloadContent = `import { contextBridge, ipcRenderer } from "electron";
-
-contextBridge.exposeInMainWorld("seipDesktop", {
-  isDesktop: true,
-  platform: process.platform,
-  getAppVersion: () => ipcRenderer.invoke("seip:get-version"),
-  getUserDataPath: () => ipcRenderer.invoke("seip:get-userdata-path"),
-  openExternal: (url) => ipcRenderer.invoke("seip:open-external", url),
-  selectFile: (options) => ipcRenderer.invoke("seip:select-file", options),
-});
-`;
-  fs.writeFileSync(path.join(mainDir, "preload.js"), preloadContent, "utf-8");
-
-  // 8. desktop/main/background.js
-  const backgroundContent = `import { app, BrowserWindow, dialog, ipcMain, shell, utilityProcess } from "electron";
-import fs from "node:fs";
-import path from "node:path";
-import net from "node:net";
-import http from "node:http";
-import { randomBytes } from "node:crypto";
-import { fileURLToPath } from "node:url";
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const isPackaged = app.isPackaged;
-const useBundledServer = isPackaged || process.env.DESKTOP_SERVER === "local";
-const resourcesDir = isPackaged ? process.resourcesPath : path.resolve(__dirname, "..");
-const DEV_URL = process.env.DEV_URL || "http://localhost:3000";
-let serverProcess = null;
-let mainWindow = null;
-let quitting = false;
-
-if (!app.requestSingleInstanceLock()) {
-  app.quit();
-} else {
-  app.on("second-instance", () => {
-    if (mainWindow) {
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      mainWindow.focus();
-    }
-  });
-}
-
-function freePort() {
-  return new Promise((resolve, reject) => {
-    const srv = net.createServer();
-    srv.unref();
-    srv.on("error", reject);
-    srv.listen(0, "127.0.0.1", () => {
-      const { port } = srv.address();
-      srv.close(() => resolve(port));
-    });
-  });
-}
-
-function waitForServer(url, timeoutMs = 30000) {
-  const deadline = Date.now() + timeoutMs;
-  return new Promise((resolve, reject) => {
-    const attempt = () => {
-      const req = http.get(url, (res) => {
-        res.resume();
-        resolve();
-      });
-      req.on("error", () => {
-        if (Date.now() > deadline) return reject(new Error("El servidor Next.js no respondió a tiempo."));
-        setTimeout(attempt, 150);
-      });
-      req.setTimeout(2000, () => req.destroy());
-    };
-    attempt();
-  });
-}
-
-function installSecret(userDataDir) {
-  const file = path.join(userDataDir, ".jwt-secret");
-  try {
-    return fs.readFileSync(file, "utf8").trim();
-  } catch {
-    const secret = randomBytes(48).toString("hex");
-    fs.mkdirSync(userDataDir, { recursive: true });
-    fs.writeFileSync(file, secret, { mode: 0o600 });
-    return secret;
-  }
-}
-
-function ensureDatabase(userDataDir) {
-  const templateDir = path.join(resourcesDir, "database");
-  const targetDir = path.join(userDataDir, "database");
-  if (!fs.existsSync(templateDir)) return;
-  fs.mkdirSync(targetDir, { recursive: true });
-  for (const file of fs.readdirSync(templateDir)) {
-    const target = path.join(targetDir, file);
-    if (!fs.existsSync(target)) fs.copyFileSync(path.join(templateDir, file), target);
-  }
-}
-
-function registerIpcHandlers() {
-  ipcMain.handle("seip:get-version", () => app.getVersion());
-  ipcMain.handle("seip:get-userdata-path", () => app.getPath("userData"));
-  ipcMain.handle("seip:open-external", (_ev, url) => {
-    if (typeof url === "string" && /^https?:/i.test(url)) {
-      return shell.openExternal(url);
-    }
-    return false;
-  });
-  ipcMain.handle("seip:select-file", async (_ev, opts = {}) => {
-    const res = await dialog.showOpenDialog(mainWindow, {
-      properties: ["openFile"],
-      filters: Array.isArray(opts.filters) ? opts.filters : undefined,
-    });
-    return res.canceled ? null : res.filePaths;
-  });
-}
-
-async function startServer() {
-  const userDataDir = app.getPath("userData");
-  ensureDatabase(userDataDir);
-
-  const port = await freePort();
-  const serverRoot = path.join(resourcesDir, "server");
-  let entry = "server.js";
-  try {
-    entry = JSON.parse(fs.readFileSync(path.join(serverRoot, "seip-server.json"), "utf8")).entry || entry;
-  } catch {}
-  const serverFile = path.join(serverRoot, entry);
-  const serverDir = path.dirname(serverFile);
-
-  serverProcess = utilityProcess.fork(serverFile, [], {
-    cwd: serverDir,
-    serviceName: "next-server",
-    stdio: "inherit",
-    env: {
-      ...process.env,
-      NODE_ENV: "production",
-      PORT: String(port),
-      HOSTNAME: "127.0.0.1",
-      DESKTOP_MODE: "true",
-      NEXT_PUBLIC_DESKTOP_MODE: "true",
-      USER_DATA_PATH: userDataDir,
-      JWT_SECRET: process.env.JWT_SECRET || installSecret(userDataDir),
-    },
-  });
-
-  serverProcess.on("exit", (code) => {
-    serverProcess = null;
-    if (!quitting) {
-      dialog.showErrorBox("Error", \`El servidor interno se detuvo (código \${code}).\`);
-      app.quit();
-    }
-  });
-
-  const url = \`http://127.0.0.1:\${port}\`;
-  await waitForServer(url);
-  return url;
-}
-
-function createWindow(url) {
-  mainWindow = new BrowserWindow({
-    width: 1280,
-    height: 800,
-    show: false,
-    autoHideMenuBar: true,
-    webPreferences: {
-      preload: path.join(__dirname, "preload.js"),
-      nodeIntegration: false,
-      contextIsolation: true,
-      sandbox: true,
-    },
-  });
-
-  mainWindow.webContents.setWindowOpenHandler(({ url: target }) => {
-    if (/^https?:/i.test(target)) shell.openExternal(target);
-    return { action: "deny" };
-  });
-  mainWindow.webContents.on("will-navigate", (event, target) => {
-    if (!target.startsWith(url)) {
-      event.preventDefault();
-      if (/^https?:/i.test(target)) shell.openExternal(target);
-    }
-  });
-
-  mainWindow.once("ready-to-show", () => mainWindow.show());
-  mainWindow.on("closed", () => {
-    mainWindow = null;
-  });
-  mainWindow.loadURL(url);
-}
-
-app.whenReady().then(async () => {
-  try {
-    registerIpcHandlers();
-    const url = useBundledServer ? await startServer() : DEV_URL;
-    createWindow(url);
-    app.on("activate", () => {
-      if (BrowserWindow.getAllWindows().length === 0) createWindow(url);
-    });
-  } catch (err) {
-    dialog.showErrorBox("Error al iniciar", String(err?.message || err));
-    app.quit();
-  }
-});
-
-app.on("before-quit", () => {
-  quitting = true;
-  if (serverProcess) serverProcess.kill();
-});
-
-app.on("window-all-closed", () => {
-  if (process.platform !== "darwin") app.quit();
-});
-`;
-  fs.writeFileSync(path.join(mainDir, "background.js"), backgroundContent, "utf-8");
-
-  // Run initial route sync if source app/ exists
   const syncResult = syncDesktopRoutes({ cwd, silent: true });
 
-  log(colors.bold.green(`\n[OK] Desktop scaffolding escalable creado en ./desktop/`));
-  log(colors.cyan("\nArchivos generados:"));
-  log(colors.gray("  - desktop/seip.desktop.json (webOnly, desktopOnly, exclude y links de rutas)"));
-  log(colors.gray("  - desktop/next.config.mjs (externalDir + alias @/* -> ../src/* + standalone)"));
-  log(colors.gray("  - desktop/scripts/sync-routes.js (genera shims de re-export sin copiar código)"));
-  log(colors.gray("  - desktop/scripts/dev.js (npm run dev: Next.js dev de desktop/ + Electron en un solo comando)"));
-  log(colors.gray("  - desktop/scripts/prepare-server.js (soporta build separado de desktop o raíz)"));
-  log(colors.gray("  - desktop/main/preload.js (bridge seguro window.seipDesktop)"));
-  log(colors.gray("  - desktop/main/background.js (Main process con IPC, userData y puerto dinámico)"));
-  log(colors.gray(`  - Shims sincronizados en desktop/app/: ${syncResult.created.length} creados`));
+  log(colors.bold.green("\n[OK] Desktop (Electron) listo en ./desktop/"));
+  if (written.length) log(colors.gray(`  Escritos: ${written.join(", ")}`));
+  if (skipped.length) log(colors.yellow(`  Sin cambios (ya existían; usa --force para reemplazarlos con respaldo .bak): ${skipped.join(", ")}`));
+  if (backedUp.length) log(colors.yellow(`  Respaldos: ${backedUp.join(", ")}`));
+  log(colors.gray(`  Rutas sincronizadas en desktop/app/: ${syncResult.created.length} nuevas`));
+  for (const w of syncResult.warnings) log(colors.yellow(`  [WARN] ${w}`));
   log("");
-  log(colors.bold("Pasos para trabajar con Desktop separado sin duplicar código:"));
-  log(colors.yellow("1. Configura tus rutas en desktop/seip.desktop.json (webOnly, desktopOnly y links)"));
-  log(colors.yellow("2. Sincroniza enlaces cuando agregues rutas nuevas:"));
-  log(colors.white("   npx seip desktop:sync"));
-  log(colors.yellow("3. Compila el servidor separado de Desktop o empaqueta el instalador:"));
-  log(colors.green("   cd desktop && npm install && npm run dev          # desarrollo (abre Electron)"));
-  log(colors.green("   cd desktop && npm run build:next && npm run build:win   # instalador\n"));
+  log(colors.bold("Configura desktop/seip.desktop.json:"));
+  log(colors.white("  startRoute       ruta inicial (p. ej. /dashboard)"));
+  log(colors.white('  routes.exclude   rutas fuera de la app: "/", "/admin", "(auth)", "/api/pagos*"'));
+  log(colors.white("  autoLogin        sesión local offline sin pantalla de login"));
+  log(colors.white("  env.include      variables del .env que sí van a la app (nunca secretos)"));
+  log("");
+  log(colors.green("  cd desktop && npm install && npm run dev                 # desarrollo (abre Electron)"));
+  log(colors.green("  cd desktop && npm run build:next && npm run build:win   # instalador\n"));
 
-  return { desktopDir, syncResult };
-}
-
-const isMain = process.argv[1] && (
-  process.argv[1].endsWith("desktop.js") ||
-  process.argv[1].endsWith("desktop")
-);
-
-if (isMain) {
-  makeDesktop();
+  return { desktopDir, syncResult, written, skipped, backedUp };
 }

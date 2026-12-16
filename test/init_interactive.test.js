@@ -90,7 +90,7 @@ test("init never overwrites existing scripts or layout of a Next.js project", as
     assert.equal(fs.existsSync(path.join(dir, "app", "page.js")), false, "no crea página en un proyecto existente");
     assert.equal(res.layout.status, "patched");
     // Without install:true the library only reports what is missing.
-    assert.deepEqual(res.missingPackages.sort(), ["@seip/bootstrap-material@^1.0.1", "bootstrap"]);
+    assert.deepEqual(res.missingPackages.sort(), ["@fontsource/roboto", "@seip/bootstrap-material@^1.0.1", "bootstrap", "material-icons"]);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

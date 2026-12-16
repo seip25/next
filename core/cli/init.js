@@ -3,7 +3,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import colors from "../util/colors.js";
-import { makeUi, bootstrapMaterialOutdated, BOOTSTRAP_MATERIAL_SPEC } from "./ui.js";
+import { makeUi, bootstrapMaterialOutdated, BOOTSTRAP_MATERIAL_SPEC, FONT_IMPORTS, missingFontPackages } from "./ui.js";
 import { makeAuth } from "./auth.js";
 import { setupAdmin } from "./admin.js";
 import { makeSeo } from "./seo.js";
@@ -136,7 +136,7 @@ function ensureLayoutHints(cwd, hasSrc, ui = true) {
     fs.writeFileSync(
       globalsPath,
       ui
-        ? `@import "bootstrap/dist/css/bootstrap.min.css";\n@import "@seip/bootstrap-material/css/min";\n@import "../ui/theme.css";\n`
+        ? `${FONT_IMPORTS.join("\n")}\n@import "bootstrap/dist/css/bootstrap.min.css";\n@import "@seip/bootstrap-material/css/min";\n@import "../ui/theme.css";\n`
         : "/* Estilos globales */\n",
       "utf8"
     );
@@ -149,6 +149,8 @@ function ensureLayoutHints(cwd, hasSrc, ui = true) {
  * Wires the UI kit into the root layout (UIProvider + anti-FOUC THEME_INIT_SCRIPT) when the layout
  * still has the standard create-next-app shape. Returns "patched" | "already" | "missing" | "manual".
  */
+const headLines = (indent) => `${indent}<script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />`;
+
 function ensureRootLayout(cwd, hasSrc, uiDir) {
   const appDir = path.join(cwd, hasSrc ? "src/app" : "app");
   const layoutPath = ["layout.tsx", "layout.jsx", "layout.js"].map((f) => path.join(appDir, f)).find((p) => fs.existsSync(p));
@@ -166,12 +168,9 @@ function ensureRootLayout(cwd, hasSrc, uiDir) {
 
   let patched = content.replace(bodyRe, "$1\n        <UIProvider>{children}</UIProvider>\n      $2");
   if (!/<head[\s>]/.test(patched)) {
-    patched = patched.replace(
-      /(\s*)<body/,
-      "$1<head>$1  <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />$1</head>$1<body"
-    );
+    patched = patched.replace(/(\n?)([ \t]*)<body/, (_m, nl, indent) => `${nl}${indent}<head>\n${headLines(`${indent}  `)}\n${indent}</head>\n${indent}<body`);
   } else if (!patched.includes("THEME_INIT_SCRIPT }}")) {
-    patched = patched.replace(/<head([^>]*)>/, '<head$1>\n        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />');
+    patched = patched.replace(/<head([^>]*)>/, `<head$1>\n${headLines("        ")}`);
   }
   if (!/suppressHydrationWarning/.test(patched)) {
     patched = patched.replace(/<html\b/, "<html suppressHydrationWarning");
@@ -343,7 +342,7 @@ function createAppShell(cwd, hasSrc, uiDir, { title, auth, admin }) {
       uiImports = `import { UIProvider } from "${rel}/provider";\nimport { THEME_INIT_SCRIPT } from "${rel}/theme-toggle";\n`;
       head = `
       <head>
-        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+${headLines("        ")}
       </head>`;
       body = "<UIProvider>{children}</UIProvider>";
     }
@@ -676,6 +675,8 @@ export async function runInit(options = {}) {
     if (!deps.bootstrap) missingPkgs.push("bootstrap");
     // Tonal/outlined buttons need 1.0.1+: also upgrades an older installed copy.
     if (!deps["@seip/bootstrap-material"] || bootstrapMaterialOutdated(cwd)) missingPkgs.push(BOOTSTRAP_MATERIAL_SPEC);
+    // Roboto + Material Icons from node_modules (offline / desktop safe).
+    missingPkgs.push(...missingFontPackages(deps));
   }
   if (missingPkgs.length > 0 && opts.install) {
     const run = options.installRunner || installPackages;

@@ -23,6 +23,16 @@
 }
 
 /*
+ * Material Design typography. Fonts come from node_modules (work offline and in desktop), imported
+ * first in globals.css:
+ *   @import "@fontsource/roboto/300.css";  (400, 500, 700)
+ *   @import "material-icons/iconfont/filled.css";   → <span className="material-icons">home</span>
+ */
+body {
+  font-family: 'Roboto', system-ui, -apple-system, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif !important;
+}
+
+/*
  * Dark surfaces for Bootstrap utilities (bg-body, bg-body-tertiary, bg-body-secondary...).
  * @seip/bootstrap-material only sets the hex variables; Bootstrap utilities read the *-rgb ones,
  * so they stayed light (white boxes with white text). Values match Material's #121212 / #181818 / #272727.

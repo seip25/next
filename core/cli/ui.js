@@ -14,6 +14,21 @@ const TEMPLATE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 
 export const MIN_BOOTSTRAP_MATERIAL = "1.0.1";
 export const BOOTSTRAP_MATERIAL_SPEC = `@seip/bootstrap-material@^${MIN_BOOTSTRAP_MATERIAL}`;
 
+/**
+ * Material Design fonts served from node_modules (bundled by Next.js): they work offline and in the
+ * desktop app, unlike the Google Fonts CDN (without it Material Icons render as plain text).
+ */
+export const FONT_PACKAGES = ["@fontsource/roboto", "material-icons"];
+export const FONT_IMPORTS = [
+  '@import "@fontsource/roboto/300.css";',
+  '@import "@fontsource/roboto/400.css";',
+  '@import "@fontsource/roboto/500.css";',
+  '@import "@fontsource/roboto/700.css";',
+  '@import "material-icons/iconfont/filled.css";',
+];
+/** Packages from FONT_PACKAGES missing in package.json. */
+export const missingFontPackages = (deps = {}) => FONT_PACKAGES.filter((name) => !deps[name]);
+
 function versionLt(a, b) {
   const pa = String(a).split(/[.+-]/).map((n) => parseInt(n, 10) || 0);
   const pb = String(b).split(/[.+-]/).map((n) => parseInt(n, 10) || 0);
@@ -196,6 +211,7 @@ export function makeUi(names = [], options = {}) {
   const missing = [];
   if (!deps.bootstrap) missing.push("bootstrap");
   if (!deps["@seip/bootstrap-material"] || bootstrapMaterialOutdated(cwd)) missing.push(BOOTSTRAP_MATERIAL_SPEC);
+  missing.push(...missingFontPackages(deps));
   if (missing.length > 0) {
     log(colors.yellow(`\n[!] Faltan paquetes de estilos (${missing.join(", ")}). Instálalos:`));
     log(colors.white(`    npm install ${missing.join(" ")}`));
@@ -231,7 +247,10 @@ export function makeUi(names = [], options = {}) {
     const headerImports = [];
     if (!css.includes("bootstrap/dist/css/bootstrap")) headerImports.push(bsImport);
     if (!css.includes("@seip/bootstrap-material")) headerImports.push(mdlImport);
+    // Fonts go first: @import must precede every other rule.
+    const fontImports = FONT_IMPORTS.filter((imp) => !css.includes(imp.slice(9, -2)));
     if (!css.includes("theme.css")) headerImports.push(themeImport);
+    headerImports.unshift(...fontImports);
 
     if (headerImports.length > 0) {
       css = `${headerImports.join("\n")}\n${css.trimStart()}`;
@@ -241,12 +260,13 @@ export function makeUi(names = [], options = {}) {
     if (changed) {
       if (globalCssStatus !== "reset") globalCssStatus = "patched";
       fs.writeFileSync(globalCss, css, "utf8");
-      log(colors.gray(`  ${path.relative(cwd, globalCss).split(path.sep).join("/")}: configurado Bootstrap 5.3 + @seip/bootstrap-material + theme.css`));
+      log(colors.gray(`  ${path.relative(cwd, globalCss).split(path.sep).join("/")}: configurado Bootstrap 5.3 + @seip/bootstrap-material + Roboto/Material Icons + theme.css`));
     }
   } else {
     log(colors.yellow("\n[!] No encontré globals.css. En tu CSS global agrega:"));
     log(colors.white(`    ${bsImport}`));
     log(colors.white(`    ${mdlImport}`));
+    for (const imp of FONT_IMPORTS) log(colors.white(`    ${imp}`));
     log(colors.white(`    @import "<ruta>/${path.basename(targetDir)}/theme.css";`));
   }
 

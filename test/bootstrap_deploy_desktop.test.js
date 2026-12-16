@@ -229,7 +229,7 @@ test("Desktop mode: Config target helpers, Auth.handleProxy webOnly/desktopOnly 
     fs.writeFileSync(path.join(tmp, "src", "app", "dashboard", "profile", "page.jsx"), "export default function Profile() { return null; }\n");
 
     makeDesktop({ cwd: tmp, silent: true });
-    assert.ok(fs.existsSync(path.join(tmp, "desktop", "main", "preload.js")));
+    assert.ok(fs.existsSync(path.join(tmp, "desktop", "main", "preload.cjs")));
     assert.ok(fs.existsSync(path.join(tmp, "desktop", "next.config.mjs")));
     assert.ok(fs.existsSync(path.join(tmp, "desktop", "seip.desktop.json")));
 

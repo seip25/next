@@ -229,7 +229,7 @@ test("init: ignores database/backups/ and wires UIProvider into a create-next-ap
     assert.match(layout, /THEME_INIT_SCRIPT \}\} \/>/);
     assert.match(layout, /<UIProvider>\{children\}<\/UIProvider>/);
     assert.match(layout, /<html suppressHydrationWarning lang="en" data-scroll-behavior="smooth">/);
-    assert.deepEqual(res.missingPackages, ["bootstrap", "@seip/bootstrap-material@^1.0.1"]);
+    assert.deepEqual(res.missingPackages, ["bootstrap", "@seip/bootstrap-material@^1.0.1", "@fontsource/roboto", "material-icons"]);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

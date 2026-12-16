@@ -57,9 +57,7 @@ async function AdminDashboardContent() {
               <Card interactive className="h-100 d-flex flex-column">
                 <CardBody className="flex-grow-1 p-4">
                   <div className="text-primary mb-2" aria-hidden="true">
-                    <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor">
-                      <path d="M3 5v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2H5c-1.11 0-2 .9-2 2zm16 14H5v-3h14v3zm0-5H5v-3h14v3zm0-5H5V6h14v3z" />
-                    </svg>
+                    <span className="material-icons" style={{ fontSize: 28 }}>table_chart</span>
                   </div>
                   <h3 className="h5 fw-normal mb-1 text-body-emphasis">{item.label}</h3>
                   <p className="mb-0 small text-body-secondary">

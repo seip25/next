@@ -1,5 +1,5 @@
 import fs from "node:fs";
-import { bootstrapMaterialOutdated, installedBootstrapMaterialVersion, MIN_BOOTSTRAP_MATERIAL, BOOTSTRAP_MATERIAL_SPEC } from "./ui.js";
+import { bootstrapMaterialOutdated, installedBootstrapMaterialVersion, MIN_BOOTSTRAP_MATERIAL, BOOTSTRAP_MATERIAL_SPEC, missingFontPackages } from "./ui.js";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { execFile } from "node:child_process";
@@ -102,12 +102,14 @@ export async function runDoctor(options = {}) {
   const foundTheme = themeCandidates.find((p) => fs.existsSync(p));
   let hasBootstrap = false;
   let hasBootstrapMaterial = false;
+  let missingFonts = [];
   try {
     const pkgRaw = fs.readFileSync(path.join(cwd, "package.json"), "utf8");
     const pkgJson = JSON.parse(pkgRaw);
     const allDeps = { ...pkgJson.dependencies, ...pkgJson.devDependencies };
     hasBootstrap = Boolean(allDeps.bootstrap);
     hasBootstrapMaterial = Boolean(allDeps["@seip/bootstrap-material"]);
+    missingFonts = missingFontPackages(allDeps);
   } catch {
     // ignore missing package.json
   }
@@ -131,6 +133,13 @@ export async function runDoctor(options = {}) {
       );
     } else {
       record("ui_theme", "ok", `Bootstrap 5 + @seip/bootstrap-material y ${path.relative(cwd, foundTheme).split(path.sep).join("/")} listos`);
+    }
+    if (missingFonts.length > 0) {
+      record(
+        "ui_fonts",
+        "warn",
+        `Faltan las fuentes Material locales (Roboto / Material Icons): npm install ${missingFonts.join(" ")} e impórtalas al inicio de globals.css`
+      );
     }
   } else {
     record("ui_theme", "warn", "No se detectó ui/theme.css (ejecuta `npx seip make:ui` o `npx seip init`)");

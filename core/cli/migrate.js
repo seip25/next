@@ -518,8 +518,8 @@ export async function makeMigration(name, modelName = null, autoRun = false) {
   console.log(colors.green(`[OK] Migration file created: database/migrations/${filename}`));
 }
 
-export async function runMigrations(exitOnFinish = true) {
-  const migrationsDir = path.resolve(process.cwd(), "database/migrations");
+export async function runMigrations(exitOnFinish = true, options = {}) {
+  const migrationsDir = path.resolve(options.migrationsDir || path.join(process.cwd(), "database/migrations"));
   if (!fs.existsSync(migrationsDir)) {
     fs.mkdirSync(migrationsDir, { recursive: true });
   }
@@ -755,8 +755,8 @@ export function makeSeed(name) {
   console.log(colors.green(`[OK] Seed file created: database/seeds/${filename}`));
 }
 
-export async function runSeeds(force = false) {
-  const seedsDir = path.resolve(process.cwd(), "database/seeds");
+export async function runSeeds(force = false, options = {}) {
+  const seedsDir = path.resolve(options.seedsDir || path.join(process.cwd(), "database/seeds"));
   if (!fs.existsSync(seedsDir)) {
     console.log(colors.yellow("[INFO] No seeds found in database/seeds."));
     return;
@@ -767,6 +767,7 @@ export async function runSeeds(force = false) {
   const initialized = await db.init();
   if (!initialized) {
     console.error(colors.red(`[MIGRATE ERROR] Could not connect to the database (type: ${db.type}).`));
+    if (options.throwOnError) throw new Error(`Could not connect to the database (type: ${db.type}).`);
     process.exit(1);
   }
   await ensureSeedsTable(db);
