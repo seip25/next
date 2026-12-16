@@ -51,7 +51,8 @@ test("desktop: start route, excluded routes, offline auto login and env allowlis
     const dApp = path.join(tmp, "desktop", "app");
     assert.ok(fs.existsSync(path.join(dApp, "layout.jsx")), "root layout kept");
     assert.ok(fs.existsSync(path.join(dApp, "dashboard", "page.jsx")));
-    assert.match(fs.readFileSync(path.join(dApp, "page.js"), "utf8"), /redirect\("\/dashboard"\)/);
+    assert.match(fs.readFileSync(path.join(dApp, "route.js"), "utf8"), /Location: "\/dashboard"/);
+    assert.equal(fs.existsSync(path.join(dApp, "page.js")), false);
     assert.equal(fs.existsSync(path.join(dApp, "auth")), false);
     assert.equal(fs.existsSync(path.join(dApp, "admin")), false);
     assert.equal(fs.existsSync(path.join(dApp, "api", "pagos")), false);
@@ -88,4 +89,14 @@ test("desktop markdown renderer escapes HTML and builds a table of contents", ()
   assert.match(html, /<h1 id="titulo">/);
   assert.match(html, /<table>/);
   assert.equal(toc.length, 2);
+});
+
+test("desktop next.config inherits cacheComponents from the web project and builds with an empty database", () => {
+  const tpl = fs.readFileSync(new URL("../templates/desktop/next.config.mjs", import.meta.url), "utf8");
+  assert.match(tpl, /"cacheComponents",/);
+  assert.match(tpl, /"partialPrefetching",/);
+  assert.doesNotMatch(tpl, /"env",\n\];/);
+  const nextScript = fs.readFileSync(new URL("../templates/desktop/scripts/next.js", import.meta.url), "utf8");
+  assert.match(nextScript, /\.build-data/);
+  assert.match(nextScript, /prepareDesktopDatabase/);
 });

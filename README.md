@@ -2352,6 +2352,13 @@ La app de escritorio vive en `desktop/` como un proyecto Next.js standalone prop
 
    Las claves antiguas (`webOnly`, `desktopOnly`, `exclude`, `links`) siguen funcionando.
 
+   `desktop/next.config.mjs` hereda del `next.config` de la web las opciones que afectan a las páginas
+   compartidas (`cacheComponents`, `partialPrefetching`, `cacheLife`, `reactCompiler`, `images`,
+   `experimental`…), así `"use cache"` compila igual en las dos. `env`, redirects y rewrites no se heredan;
+   opciones solo para desktop van en `seip.desktop.json` → `"next": { ... }`.
+   El build de desktop prerenderiza contra una base temporal vacía y migrada (`desktop/.build-data/`),
+   nunca contra tu base de desarrollo: cada instalación revalida lo cacheado con sus propios datos.
+
    **Secretos: nada del servidor web viaja en el instalador.** Todo lo que va dentro de una app de escritorio
    se puede extraer, así que:
    - Del `.env` solo se copian las claves de `env.include`. `JWT_SECRET` nunca: cada instalación genera el suyo.
