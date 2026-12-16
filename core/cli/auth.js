@@ -11,6 +11,8 @@ const TEMPLATE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 
 export const AUTH_TEMPLATE_FILES = [
   "user.model.js",
   "actions.js",
+  "auth-layout.jsx",
+  "dashboard-layout.jsx",
   "login-page.jsx",
   "register-page.jsx",
   "forgot-password-page.jsx",
@@ -128,13 +130,15 @@ export async function makeAuth(options = {}) {
   const fileTargets = [
     ["user.model.js", path.join(modelsDir, "user.js")],
     ["actions.js", path.join(actionsDir, "auth.js")],
-    ["login-page.jsx", path.join(appDir, "login", "page.jsx")],
-    ["register-page.jsx", path.join(appDir, "register", "page.jsx")],
-    ["forgot-password-page.jsx", path.join(appDir, "forgot-password", "page.jsx")],
-    ["reset-password-page.jsx", path.join(appDir, "reset-password", "page.jsx")],
+    ["auth-layout.jsx", path.join(appDir, "auth", "layout.jsx")],
+    ["login-page.jsx", path.join(appDir, "auth", "login", "page.jsx")],
+    ["register-page.jsx", path.join(appDir, "auth", "register", "page.jsx")],
+    ["forgot-password-page.jsx", path.join(appDir, "auth", "forgot-password", "page.jsx")],
+    ["reset-password-page.jsx", path.join(appDir, "auth", "reset-password", "page.jsx")],
+    ["dashboard-layout.jsx", path.join(appDir, "dashboard", "layout.jsx")],
     ["dashboard-page.jsx", path.join(appDir, "dashboard", "page.jsx")],
-    ["profile-page.jsx", path.join(appDir, "profile", "page.jsx")],
-    ["profile-client.jsx", path.join(appDir, "profile", "profile-client.jsx")],
+    ["profile-page.jsx", path.join(appDir, "dashboard", "profile", "page.jsx")],
+    ["profile-client.jsx", path.join(appDir, "dashboard", "profile", "profile-client.jsx")],
   ];
 
   if (betterAuth) {
@@ -160,17 +164,17 @@ export async function makeAuth(options = {}) {
     if (fs.existsSync(destPath)) {
       const existing = fs.readFileSync(destPath, "utf8");
       if (!force) {
-        skipped.push(path.relative(cwd, destPath));
+        skipped.push(path.relative(cwd, destPath).split(path.sep).join("/"));
         continue;
       }
       if (existing !== rendered) {
         const bakPath = `${destPath}.bak`;
         fs.writeFileSync(bakPath, existing, "utf8");
-        backedUp.push(path.relative(cwd, bakPath));
+        backedUp.push(path.relative(cwd, bakPath).split(path.sep).join("/"));
       }
     }
     fs.writeFileSync(destPath, rendered, "utf8");
-    copied.push(path.relative(cwd, destPath));
+    copied.push(path.relative(cwd, destPath).split(path.sep).join("/"));
   }
 
   if (!noProxy) {
@@ -198,7 +202,7 @@ export async function makeAuth(options = {}) {
         if (existing !== proxyContent) {
           const bakPath = `${proxyDest}.bak`;
           fs.writeFileSync(bakPath, existing, "utf8");
-          backedUp.push(path.relative(cwd, bakPath));
+          backedUp.push(path.relative(cwd, bakPath).split(path.sep).join("/"));
         }
       }
       fs.writeFileSync(proxyDest, proxyContent, "utf8");
@@ -221,7 +225,7 @@ export async function makeAuth(options = {}) {
   if (skipped.length > 0) log(colors.yellow(`  Ya existían (sin cambios, usa --force): ${skipped.length} archivos`));
   if (backedUp.length > 0) log(colors.gray(`  Respaldos (.bak): ${backedUp.join(", ")}`));
   if (ui.copied.length > 0) log(colors.gray(`  Componentes UI copiados: ${ui.copied.join(", ")}`));
-  log(colors.cyan("  Rutas creadas: /login, /register, /forgot-password, /reset-password, /dashboard, /profile"));
+  log(colors.cyan("  Rutas creadas: /auth/login, /auth/register, /auth/forgot-password, /auth/reset-password, /dashboard, /dashboard/profile"));
   if (betterAuth) {
     log(colors.cyan("  Puente better-auth creado: llama registerBetterAuthBridge(auth) antes de usar Auth.user()"));
   }

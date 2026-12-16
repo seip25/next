@@ -20,7 +20,7 @@ const {
 } = await import("../core/cli/migrate.js");
 const { makeEcosystem } = await import("../core/cli/ecosystem.js");
 const { generateNginxConfig } = await import("../core/cli/nginx.js");
-const { makeDesktop } = await import("../core/cli/desktop.js");
+const { makeDesktop, syncDesktopRoutes } = await import("../core/cli/desktop.js");
 const { makeSeo } = await import("../core/cli/seo.js");
 const { makeUi } = await import("../core/cli/ui.js");
 const { setupAdmin } = await import("../core/cli/admin.js");
@@ -29,6 +29,8 @@ const { makeAuth } = await import("../core/cli/auth.js");
 const { makeCrud } = await import("../core/cli/crud.js");
 const { runDbBackup, runDbRestore } = await import("../core/cli/backup.js");
 const { runDoctor } = await import("../core/cli/doctor.js");
+const { runInit } = await import("../core/cli/init.js");
+const { runDeploy } = await import("../core/cli/deploy.js");
 const { Database } = await import("../core/database.js");
 
 const BOOLEAN_FLAGS = [
@@ -37,6 +39,11 @@ const BOOLEAN_FLAGS = [
   "force",
   "list",
   "auth",
+  "admin",
+  "agents",
+  "seo",
+  "desktop",
+  "no-ui",
   "no-2fa",
   "reset-2fa",
   "better-auth",
@@ -50,6 +57,18 @@ const BOOLEAN_FLAGS = [
   "ssl",
   "www",
   "no-www",
+  "build",
+  "skip-build",
+  "pack-only",
+  "upload",
+  "include-env",
+  "include-uploads",
+  "nginx",
+  "no-nginx",
+  "certbot",
+  "no-certbot",
+  "no-pm2",
+  "no-npm-install",
 ];
 
 const { command, positional, flags } = parseArgs(process.argv.slice(2), {
@@ -63,6 +82,7 @@ function showHelp() {
 
   console.log(colors.bold("Comandos disponibles:\n"));
 
+  console.log(colors.green("  init [--auth --admin --agents]") + colors.gray(" Inicializa Next.js (.env, standalone, Bootstrap Material, AGENTS.md/skills)"));
   console.log(colors.green("  make:model <Name> [--dir] ") + colors.gray("Crea un modelo en src/models o app/models"));
   console.log(colors.green("  make:migration [name]     ") + colors.gray("Genera migración SQL comparando modelos con la BD"));
   console.log(colors.green("  migrate                   ") + colors.gray("Ejecuta migraciones pendientes"));
@@ -71,17 +91,19 @@ function showHelp() {
   console.log(colors.green("  make:seed <name>          ") + colors.gray("Crea un archivo de seed en database/seeds/"));
   console.log(colors.green("  seed [--force]            ") + colors.gray("Ejecuta los seeds pendientes (--force re-ejecuta todos)"));
   console.log(colors.green("  admin [--user --password] ") + colors.gray("Instala Panel Admin y crea usuario (2FA activo por defecto, --no-2fa)"));
-  console.log(colors.green("  make:auth [--better-auth] ") + colors.gray("Scaffold de Auth completo (login, register, reset, dashboard, profile 2FA, proxy)"));
+  console.log(colors.green("  make:auth [--better-auth] ") + colors.gray("Scaffold Auth en /auth/* + /dashboard/* (login, register, reset, profile 2FA, proxy)"));
   console.log(colors.green("  make:crud <Model> [--auth]") + colors.gray("Genera CRUD completo (actions, form, DataTable, list/new/edit) para un Modelo"));
   console.log(colors.green("  make:go [init|sse|model]  ") + colors.gray("Scaffold de route.go (Next.js 16.5+: auth, cache, SSE, métricas, webhooks)"));
   console.log(colors.green("  db:backup [--list --keep] ") + colors.gray("Crea respaldo comprimido de la BD con rotación"));
   console.log(colors.green("  db:restore <file>         ") + colors.gray("Restaura un respaldo SQLite/SQL en la base de datos configurada"));
-  console.log(colors.green("  doctor [--json]           ") + colors.gray("Verifica Node, JWT_SECRET, BD, Cache/Redis, UI, proxy y permisos"));
+  console.log(colors.green("  doctor [--json]           ") + colors.gray("Verifica Node, JWT_SECRET, BD, Cache/Redis, Bootstrap Material, proxy y permisos"));
+  console.log(colors.green("  deploy [--pack-only ...]  ") + colors.gray("Empaqueta deploy/<version>/ (ecosystem, nginx.conf) y sube por SSH/SCP a VPS"));
   console.log(colors.green("  make:ecosystem            ") + colors.gray("Genera ecosystem.config.cjs para PM2 en VPS"));
   console.log(colors.green("  nginx:conf [domain]       ") + colors.gray("Genera configuración Nginx y comandos Certbot"));
-  console.log(colors.green("  make:desktop              ") + colors.gray("Scaffold de Electron (Win, Mac, Linux, Portable)"));
+  console.log(colors.green("  make:desktop              ") + colors.gray("Scaffold de Electron separado con rutas shared/web/desktop y preload IPC"));
+  console.log(colors.green("  desktop:sync              ") + colors.gray("Sincroniza enlaces de rutas compartidas en desktop/app/ sin duplicar código"));
   console.log(colors.green("  make:seo                  ") + colors.gray("Genera sitemap.xml y robots.txt con filtro"));
-  console.log(colors.green("  make:ui [comp...] [--force]") + colors.gray(" Copia componentes UI (Tailwind v4) a src/ui (--list, --dir=ruta)"));
+  console.log(colors.green("  make:ui [comp...] [--force]") + colors.gray(" Copia componentes UI (Bootstrap 5 + @seip/bootstrap-material) a src/ui (--list)"));
   console.log(colors.green("  ws:start [port] [--auth]   ") + colors.gray("Inicia el servidor WebSocket independiente (--auth exige token)"));
   console.log("");
 }
@@ -96,6 +118,53 @@ async function run() {
   const customDir = typeof flags.dir === "string" ? flags.dir : null;
 
   switch (command) {
+    case "init": {
+      await runInit({
+        name: typeof flags.name === "string" ? flags.name : undefined,
+        port: typeof flags.port === "string" ? flags.port : undefined,
+        ui: !flags["no-ui"],
+        auth: Boolean(flags.auth),
+        admin: Boolean(flags.admin),
+        adminUser: typeof flags.user === "string" ? flags.user : undefined,
+        adminPassword: typeof flags.password === "string" ? flags.password : undefined,
+        seo: Boolean(flags.seo),
+        desktop: Boolean(flags.desktop),
+        agents: Boolean(flags.agents),
+        force: Boolean(flags.force),
+        yes: autoYes,
+      });
+      break;
+    }
+    case "deploy":
+    case "make:deploy": {
+      await runDeploy({
+        version: typeof flags.version === "string" ? flags.version : positional[0],
+        appName: typeof flags.app === "string" ? flags.app : undefined,
+        port: typeof flags.port === "string" ? flags.port : undefined,
+        domain: typeof flags.domain === "string" ? flags.domain : undefined,
+        remoteDir: typeof flags["remote-dir"] === "string" ? flags["remote-dir"] : typeof flags.dir === "string" ? flags.dir : undefined,
+        user: typeof flags.user === "string" ? flags.user : undefined,
+        host: typeof flags.host === "string" ? flags.host : undefined,
+        sshPort: typeof flags["ssh-port"] === "string" ? flags["ssh-port"] : undefined,
+        keyPath: typeof flags.key === "string" ? flags.key : undefined,
+        build: Boolean(flags.build),
+        skipBuild: Boolean(flags["skip-build"]),
+        packOnly: Boolean(flags["pack-only"]),
+        upload: Boolean(flags.upload),
+        includeEnv: flags["include-env"] ? true : undefined,
+        includeUploads: Boolean(flags["include-uploads"]),
+        withWs: Boolean(flags["with-ws"]),
+        ssl: Boolean(flags.ssl),
+        www: flags["no-www"] ? false : flags.www ? true : undefined,
+        nginx: flags["no-nginx"] ? false : flags.nginx ? true : undefined,
+        nginxMode: typeof flags["nginx-mode"] === "string" ? flags["nginx-mode"] : undefined,
+        certbot: flags["no-certbot"] ? false : flags.certbot ? true : undefined,
+        pm2: !flags["no-pm2"],
+        npmInstall: !flags["no-npm-install"],
+        yes: autoYes,
+      });
+      break;
+    }
     case "make:model":
     case "model": {
       makeModel(positional[0], customDir);
@@ -205,7 +274,11 @@ async function run() {
     }
     case "make:desktop":
     case "desktop": {
-      makeDesktop();
+      makeDesktop({ force: Boolean(flags.force) });
+      break;
+    }
+    case "desktop:sync": {
+      syncDesktopRoutes();
       break;
     }
     case "make:ui":

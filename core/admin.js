@@ -201,7 +201,8 @@ class AdminKit {
   }
 
   /**
-   * Registers an array of Models (or `{ model, ...overrides }` configs) for the Admin Panel.
+   * Registers an array of Models (or `{ model, ...overrides }` configs, or custom read-only
+   * data sources `{ slug, label, columns, query }`) for the Admin Panel.
    * @param {Array<Function|Object>} entries
    */
   static registerModels(entries = []) {
@@ -210,10 +211,45 @@ class AdminKit {
     const usedSlugs = new Set();
 
     for (const item of entries || []) {
-      const isObj = item && typeof item === "object" && typeof item.model === "function";
-      const ModelClass = isObj ? item.model : item;
-      const overrides = isObj ? item : {};
-      const introspected = this.introspectModel(ModelClass, overrides);
+      let introspected;
+      if (item && typeof item === "object" && typeof item.query === "function" && !item.model) {
+        const rawSlug = String(item.slug || item.label || "resource")
+          .toLowerCase()
+          .replace(/[^a-z0-9_-]+/g, "-")
+          .replace(/^-+|-+$/g, "") || "resource";
+        const primaryKey = item.primaryKey || "id";
+        const columns = (item.columns || []).map((c, idx) => {
+          const key = typeof c === "string" ? c : c.key;
+          return {
+            key,
+            header: (typeof c === "object" && c.header) || formatHeader(key),
+            type: (typeof c === "object" && c.type) || "string",
+            sortable: typeof c === "object" ? c.sortable !== false : true,
+            filter: (typeof c === "object" && c.filter) || null,
+            hideOnMobile: Boolean(typeof c === "object" && c.hideOnMobile),
+            primary: typeof c === "object" && c.primary !== undefined ? Boolean(c.primary) : idx === 0,
+          };
+        });
+        introspected = {
+          model: null,
+          customQuery: item.query,
+          table: item.table || rawSlug,
+          primaryKey,
+          slug: rawSlug,
+          label: item.label || formatHeader(rawSlug),
+          columns,
+          searchable: Array.isArray(item.searchable) ? item.searchable : columns.map((c) => c.key),
+          sortable: Array.isArray(item.sortable) ? item.sortable : columns.filter((c) => c.sortable).map((c) => c.key),
+          filterable: Array.isArray(item.filterable) ? item.filterable : columns.filter((c) => Boolean(c.filter)).map((c) => c.key),
+          defaultSort: item.defaultSort ?? primaryKey,
+          defaultDir: item.defaultDir === "asc" ? "asc" : "desc",
+        };
+      } else {
+        const isObj = item && typeof item === "object" && typeof item.model === "function";
+        const ModelClass = isObj ? item.model : item;
+        const overrides = isObj ? item : {};
+        introspected = this.introspectModel(ModelClass, overrides);
+      }
 
       let slug = introspected.slug;
       let suffix = 2;
@@ -239,14 +275,14 @@ class AdminKit {
   }
 
   /**
-   * Executes a read-only paginated query for a registered model entry
+   * Executes a read-only paginated query for a registered model (or custom read-only source)
    * using URL `searchParams` and sanitizes rows for Next.js Client Components.
    * @param {ReturnType<typeof AdminKit.introspectModel>} entry
    * @param {URLSearchParams|Record<string, any>} searchParams
    * @param {Object} [options={}]
    */
   static async queryModel(entry, searchParams = {}, options = {}) {
-    if (!entry || !entry.model) {
+    if (!entry || (!entry.model && typeof entry.customQuery !== "function")) {
       throw new Error("[ADMIN ERROR] Invalid registered model entry.");
     }
 
@@ -260,6 +296,24 @@ class AdminKit {
     });
 
     const allowedKeys = entry.columns.map((c) => c.key).filter((k) => !SENSITIVE_COL_RE.test(k));
+
+    if (typeof entry.customQuery === "function") {
+      const customRes = await entry.customQuery(query, options);
+      const rawRows = Array.isArray(customRes) ? customRes : customRes?.data || [];
+      const total = Array.isArray(customRes) ? rawRows.length : Number(customRes?.total ?? rawRows.length);
+      const data = rawRows.map((row) => sanitizeRow(row, allowedKeys));
+      const limit = query.limit || 10;
+      const page = query.page || 1;
+      return {
+        data,
+        total,
+        page,
+        limit,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+        query,
+      };
+    }
+
     const res = await TableQuery.paginate(entry.model, query, {
       searchable: entry.searchable,
       sortable: entry.sortable,

@@ -566,6 +566,11 @@ class Auth {
       protectedRoutes = [],
       guestOnlyRoutes = [],
       roleRoutes = null,
+      desktopOnlyRoutes = [],
+      webOnlyRoutes = [],
+      desktopFallback = null,
+      webFallback = null,
+      isDesktop = Config.isDesktop(),
       redirectToLogin = "/login",
       redirectToDashboard = "/dashboard",
       redirectToForbidden = redirectToDashboard,
@@ -590,6 +595,39 @@ class Auth {
     }
 
     const baseUrl = url || new URL("http://localhost/");
+    const isApi = pathname.startsWith("/api/");
+
+    // Target-specific route guards (Desktop-only vs Web-only)
+    const isDesktopOnly =
+      Array.isArray(desktopOnlyRoutes) && desktopOnlyRoutes.some((route) => matchesRoute(pathname, route));
+    const isWebOnly =
+      Array.isArray(webOnlyRoutes) && webOnlyRoutes.some((route) => matchesRoute(pathname, route));
+
+    if (isDesktopOnly && !isDesktop) {
+      if (webFallback) {
+        const fb = new URL(webFallback, baseUrl);
+        if (fb.pathname !== pathname) return Response.redirect(fb.toString(), 307);
+      }
+      return isApi
+        ? new Response(JSON.stringify({ error: "Not Found" }), {
+            status: 404,
+            headers: { "Content-Type": "application/json" },
+          })
+        : new Response("Not Found", { status: 404 });
+    }
+
+    if (isWebOnly && isDesktop) {
+      if (desktopFallback) {
+        const fb = new URL(desktopFallback, baseUrl);
+        if (fb.pathname !== pathname) return Response.redirect(fb.toString(), 307);
+      }
+      return isApi
+        ? new Response(JSON.stringify({ error: "Not Found" }), {
+            status: 404,
+            headers: { "Content-Type": "application/json" },
+          })
+        : new Response("Not Found", { status: 404 });
+    }
 
     // Extract token from Cookie or Authorization header
     let token = null;
@@ -670,7 +708,6 @@ class Auth {
     // Check roleRoutes (matches also imply authentication is required)
     const requiredRoles = resolveRolePattern(pathname);
 
-    const isApi = pathname.startsWith("/api/");
     const skipAuthGuard = isGuestOnly || (!isApi && pathname === loginPathname);
 
     if (!skipAuthGuard && (isProtected || requiredRoles) && !user) {

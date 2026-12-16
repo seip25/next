@@ -24,9 +24,9 @@ export async function proxy(request) {
   }
 
   const guarded = await Auth.handleProxy(request, {
-    protectedRoutes: ["/dashboard", "/profile"],
-    guestOnlyRoutes: ["/login", "/register", "/forgot-password"],
-    redirectToLogin: "/login",
+    protectedRoutes: ["/dashboard"],
+    guestOnlyRoutes: ["/auth/login", "/auth/register", "/auth/forgot-password"],
+    redirectToLogin: "/auth/login",
     redirectToDashboard: "/dashboard",
     redirectToForbidden: "/dashboard",
     cookieKey: "auth",
@@ -39,11 +39,10 @@ export async function proxy(request) {
 export const config = {
   matcher: [
     "/dashboard/:path*",
-    "/profile/:path*",
     "/admin/:path*",
     "/api/admin/:path*",
-    "/login",
-    "/register",
-    "/forgot-password",
+    "/auth/login",
+    "/auth/register",
+    "/auth/forgot-password",
   ],
 };

@@ -170,17 +170,17 @@ export async function setupAdmin(options = {}) {
     if (fs.existsSync(destPath)) {
       const existing = fs.readFileSync(destPath, "utf8");
       if (!force) {
-        skipped.push(path.relative(cwd, destPath));
+        skipped.push(path.relative(cwd, destPath).split(path.sep).join("/"));
         continue;
       }
       if (existing !== rendered) {
         const bakPath = `${destPath}.bak`;
         fs.writeFileSync(bakPath, existing, "utf8");
-        backedUp.push(path.relative(cwd, bakPath));
+        backedUp.push(path.relative(cwd, bakPath).split(path.sep).join("/"));
       }
     }
     fs.writeFileSync(destPath, rendered, "utf8");
-    copied.push(path.relative(cwd, destPath));
+    copied.push(path.relative(cwd, destPath).split(path.sep).join("/"));
   }
 
   const ui = makeUi(

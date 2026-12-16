@@ -264,13 +264,13 @@ export function CrudForm({ mode = "create", initialValues = {} }) {
   };
 
   return (
-    <Card className="mx-auto max-w-2xl">
+    <Card className="mx-auto" style={{ maxWidth: "42rem" }}>
       <CardHeader
         title={isEdit ? ${JSON.stringify(`Editar ${label}`)} : ${JSON.stringify(`Nuevo ${label}`)}}
         description={isEdit ? "Modifica los campos necesarios y guarda los cambios" : "Completa los datos para crear el registro"}
       />
       <CardBody>
-        <form action={formAction} className="space-y-4">
+        <form action={formAction} className="d-flex flex-column gap-3">
           {isEdit && initialValues?.[${JSON.stringify(primaryKey)}] !== undefined && (
             <input
               type="hidden"
@@ -354,7 +354,7 @@ export function CrudForm({ mode = "create", initialValues = {} }) {
             );
           })}
 
-          <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
+          <div className="d-flex flex-wrap align-items-center justify-content-end gap-2 pt-2">
             <Link href={${JSON.stringify(routePath)}}>
               <Button type="button" variant="outline">Cancelar</Button>
             </Link>
@@ -384,7 +384,7 @@ const COLUMNS = ${JSON.stringify(columns, null, 2)};
 
 function formatCell(col, value) {
   if (value === null || value === undefined || value === "") {
-    return <span className="text-muted">—</span>;
+    return <span className="text-body-secondary">—</span>;
   }
   if (col.type === "boolean" || col.type === "bool") {
     const active = value === true || value === 1 || value === "1" || value === "true";
@@ -393,7 +393,7 @@ function formatCell(col, value) {
   if (col.type === "datetime" || col.type === "date" || col.type === "timestamp") {
     const d = new Date(value);
     if (!Number.isNaN(d.getTime())) {
-      return <span className="tabular-nums text-xs text-muted">{d.toLocaleString()}</span>;
+      return <span className="seip-tabular small text-body-secondary">{d.toLocaleString()}</span>;
     }
   }
   return String(value);
@@ -406,7 +406,7 @@ export function CrudTable({ rows = [] }) {
     () =>
       COLUMNS.map((col) => ({
         key: col.key,
-        label: col.label,
+        header: col.label,
         sortable: true,
         render: (_row, value) => formatCell(col, value),
       })),
@@ -463,11 +463,11 @@ export default async function CrudListPage() {
   const plainRows = JSON.parse(JSON.stringify(rows || []));
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6 px-4 py-8">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+    <div className="container py-4 d-flex flex-column gap-4" style={{ maxWidth: "72rem" }}>
+      <div className="d-flex flex-wrap align-items-center justify-content-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-fg">${label}</h1>
-          <p className="text-sm text-muted">Listado y gestión de registros</p>
+          <h1 className="h4 mb-1 fw-semibold">${label}</h1>
+          <p className="mb-0 small text-body-secondary">Listado y gestión de registros</p>
         </div>
         <Link href="${routePath}/new">
           <Button>Nuevo ${label}</Button>
@@ -488,7 +488,7 @@ export const dynamic = "force-dynamic";
 
 export default function NewItemPage() {
   return (
-    <div className="mx-auto max-w-4xl px-4 py-8">
+    <div className="container py-4" style={{ maxWidth: "56rem" }}>
       <CrudForm mode="create" />
     </div>
   );
@@ -518,7 +518,7 @@ export default async function EditItemPage({ params }) {
   const plainItem = JSON.parse(JSON.stringify(item));
 
   return (
-    <div className="mx-auto max-w-4xl px-4 py-8">
+    <div className="container py-4" style={{ maxWidth: "56rem" }}>
       <CrudForm mode="edit" initialValues={plainItem} />
     </div>
   );
@@ -531,17 +531,17 @@ function writeIfChangedOrAllowed(destPath, content, force, cwd, copied, skipped,
   if (fs.existsSync(destPath)) {
     const existing = fs.readFileSync(destPath, "utf8");
     if (!force) {
-      skipped.push(path.relative(cwd, destPath));
+      skipped.push(path.relative(cwd, destPath).split(path.sep).join("/"));
       return;
     }
     if (existing !== content) {
       const bakPath = `${destPath}.bak`;
       fs.writeFileSync(bakPath, existing, "utf8");
-      backedUp.push(path.relative(cwd, bakPath));
+      backedUp.push(path.relative(cwd, bakPath).split(path.sep).join("/"));
     }
   }
   fs.writeFileSync(destPath, content, "utf8");
-  copied.push(path.relative(cwd, destPath));
+  copied.push(path.relative(cwd, destPath).split(path.sep).join("/"));
 }
 
 export async function makeCrud(modelTarget, options = {}) {
@@ -668,6 +668,7 @@ export async function makeCrud(modelTarget, options = {}) {
     buildEditPageFile({
       modelImportStmt: buildModelImport(editPagePath),
       primaryKey,
+      isIntPk,
     }),
     force,
     cwd,

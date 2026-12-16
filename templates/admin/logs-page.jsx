@@ -17,11 +17,11 @@ export default async function AdminLogsPage() {
   const initialLogs = await Logger.listLogs({ limit: 200 });
 
   return (
-    <div className="space-y-6">
-      <div className="space-y-1">
-        <h1 className="text-2xl font-semibold tracking-tight">Logs del sistema</h1>
-        <p className="text-sm text-muted">
-          Registro organizado por fecha (<code className="font-mono">logs/YYYY-MM-DD/*.log</code>) con redacción automática de datos sensibles.
+    <div className="d-flex flex-column gap-4">
+      <div>
+        <h1 className="h4 mb-1 fw-semibold">Logs del sistema</h1>
+        <p className="mb-0 small text-body-secondary">
+          Registro organizado por fecha (<code className="font-monospace">logs/YYYY-MM-DD/*.log</code>) con redacción automática de datos sensibles.
         </p>
       </div>
 

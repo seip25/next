@@ -93,16 +93,39 @@ export async function runDoctor(options = {}) {
     record("cache", "error", `Cache ${ping.driver} ('${ping.prefix}') falló: ${ping.error || "unreachable"}`);
   }
 
-  // 5. UI theme.css (Tailwind v4)
+  // 5. UI theme.css & Bootstrap Material
   const themeCandidates = [
     path.join(cwd, "src", "ui", "theme.css"),
     path.join(cwd, "ui", "theme.css"),
   ];
   const foundTheme = themeCandidates.find((p) => fs.existsSync(p));
+  let hasBootstrap = false;
+  let hasBootstrapMaterial = false;
+  try {
+    const pkgRaw = fs.readFileSync(path.join(cwd, "package.json"), "utf8");
+    const pkgJson = JSON.parse(pkgRaw);
+    const allDeps = { ...pkgJson.dependencies, ...pkgJson.devDependencies };
+    hasBootstrap = Boolean(allDeps.bootstrap);
+    hasBootstrapMaterial = Boolean(allDeps["@seip/bootstrap-material"]);
+  } catch {
+    // ignore missing package.json
+  }
   if (foundTheme) {
-    record("ui_theme", "ok", `Tema UI encontrado (${path.relative(cwd, foundTheme)})`);
+    const missingPkgs = [
+      !hasBootstrap ? "bootstrap" : null,
+      !hasBootstrapMaterial ? "@seip/bootstrap-material" : null,
+    ].filter(Boolean);
+    if (missingPkgs.length > 0) {
+      record(
+        "ui_theme",
+        "warn",
+        `Tema UI encontrado (${path.relative(cwd, foundTheme)}), pero faltan: ${missingPkgs.join(", ")}`
+      );
+    } else {
+      record("ui_theme", "ok", `Bootstrap 5 + @seip/bootstrap-material y ${path.relative(cwd, foundTheme)} listos`);
+    }
   } else {
-    record("ui_theme", "warn", "No se detectó ui/theme.css (ejecuta `npx seip make:ui` si usas componentes UI)");
+    record("ui_theme", "warn", "No se detectó ui/theme.css (ejecuta `npx seip make:ui` o `npx seip init`)");
   }
 
   // 6. Proxy file (Next.js 16)

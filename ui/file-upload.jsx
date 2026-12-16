@@ -1,19 +1,13 @@
 "use client";
 import { useEffect, useId, useRef, useState } from "react";
-import { cn, focusRing } from "./utils";
+import { cn } from "./utils";
 import { Field } from "./input";
 
 const formatSize = (bytes) =>
   bytes < 1024 ? `${bytes} B` : bytes < 1048576 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1048576).toFixed(1)} MB`;
 
 /**
- * Drag & drop file input with previews and client-side checks (type, size, count).
- * The files stay in a real <input type="file" name=...>, so it works in a <form action={serverAction}>
- * and the action receives them with formData.get(name) / getAll(name) → Upload.save(file, {...}).
- * Client checks are UX only: always validate again on the server (Upload.save does).
- *
- * @param {{name: string, label?: any, hint?: any, error?: any, accept?: string, multiple?: boolean,
- *   maxSize?: number, maxFiles?: number, onFilesChange?: (files: File[]) => void, className?: string}} props
+ * Drag & drop file input with previews (Bootstrap 5 + @seip/bootstrap-material).
  */
 export function FileUpload({ name, label, hint, error, accept, multiple = false, maxSize, maxFiles, onFilesChange, required, disabled, className }) {
   const id = useId();
@@ -64,7 +58,6 @@ export function FileUpload({ name, label, hint, error, accept, multiple = false,
 
   const sync = (next) => {
     setFiles(next);
-    // Keep the real input in sync so a normal form submit includes the files.
     if (input.current && typeof DataTransfer !== "undefined") {
       const dt = new DataTransfer();
       next.forEach((f) => dt.items.add(f));
@@ -90,19 +83,20 @@ export function FileUpload({ name, label, hint, error, accept, multiple = false,
           if (!disabled) apply([...e.dataTransfer.files]);
         }}
         className={cn(
-          "flex cursor-pointer flex-col items-center justify-center gap-2 rounded-ui border-2 border-dashed px-6 py-8 text-center text-sm transition-colors",
-          dragging ? "border-primary bg-primary/5" : "border-border hover:border-muted hover:bg-surface-2/50",
-          shownError && "border-danger/60",
-          disabled && "pointer-events-none opacity-60",
-          "has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring"
+          "seip-dropzone small",
+          dragging && "is-dragging",
+          shownError && "is-invalid",
+          disabled && "opacity-50 pe-none"
         )}
       >
-        <svg className="size-8 text-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+        <svg width="32" height="32" className="text-body-secondary" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
           <path strokeLinecap="round" strokeLinejoin="round" d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5m-13.5-9L12 3m0 0 4.5 4.5M12 3v13.5" />
         </svg>
-        <span><span className="font-semibold text-primary">Elegí un archivo</span> o arrastralo aquí</span>
+        <span>
+          <span className="fw-semibold text-primary">Elegí un archivo</span> o arrastralo aquí
+        </span>
         {(accept || maxSize) && (
-          <span className="text-xs text-muted">
+          <span className="small text-body-secondary">
             {accept && accept.replaceAll(",", ", ")}
             {accept && maxSize && " · "}
             {maxSize && `máx. ${formatSize(maxSize)}`}
@@ -117,27 +111,30 @@ export function FileUpload({ name, label, hint, error, accept, multiple = false,
           multiple={multiple}
           required={required && files.length === 0}
           disabled={disabled}
-          className={cn("sr-only", focusRing)}
+          className="visually-hidden"
           onChange={(e) => apply([...e.target.files])}
         />
       </label>
 
       {files.length > 0 && (
-        <ul className="mt-2 space-y-2">
+        <ul className="list-group mt-2">
           {files.map((f, i) => {
             const fk = fileKey(f);
             return (
-              <li key={`${fk}:${i}`} className="flex items-center gap-3 rounded-ui border border-border p-2 text-sm">
+              <li key={`${fk}:${i}`} className="list-group-item d-flex align-items-center gap-3 py-2 small">
                 {previews[fk] ? (
-                  <img src={previews[fk]} alt="" className="size-10 rounded object-cover" />
+                  <img src={previews[fk]} alt="" className="rounded object-fit-cover" style={{ width: "40px", height: "40px" }} />
                 ) : (
-                  <span className="flex size-10 items-center justify-center rounded bg-surface-2 text-xs font-semibold uppercase text-muted">
+                  <span
+                    className="d-inline-flex align-items-center justify-content-center rounded bg-body-secondary fw-semibold text-uppercase small text-body-secondary"
+                    style={{ width: "40px", height: "40px" }}
+                  >
                     {f.name.split(".").pop()?.slice(0, 4)}
                   </span>
                 )}
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate font-medium">{f.name}</span>
-                  <span className="text-xs text-muted">{formatSize(f.size)}</span>
+                <span className="flex-grow-1 text-truncate">
+                  <span className="d-block text-truncate fw-medium">{f.name}</span>
+                  <span className="small text-body-secondary">{formatSize(f.size)}</span>
                 </span>
                 <button
                   type="button"
@@ -146,10 +143,8 @@ export function FileUpload({ name, label, hint, error, accept, multiple = false,
                     setLocalError(null);
                     sync(files.filter((_, j) => j !== i));
                   }}
-                  className="rounded p-1 text-muted hover:bg-surface-2 hover:text-danger"
-                >
-                  ✕
-                </button>
+                  className="btn-close btn-sm"
+                />
               </li>
             );
           })}

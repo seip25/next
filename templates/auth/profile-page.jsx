@@ -11,7 +11,7 @@ export default async function ProfilePage() {
   const cookieStore = await cookies();
   const sessionUser = await Auth.requireAuth(cookieStore, {
     cookieKey: AUTH_COOKIE_KEY,
-    redirectTo: "/login",
+    redirectTo: "/auth/login",
   });
 
   const dbUser = sessionUser?.id ? await User.find({ id: sessionUser.id }) : null;

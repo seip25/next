@@ -405,6 +405,7 @@ test("IA: Claude/Gemini requests use current defaults, headers and timeouts", as
 
 test("Upload.serve: streams uploads with safe headers and blocks traversal", async () => {
   Config.setAppDir(tmpDir);
+  Config.setUserDataDir(tmpDir);
   try {
     const saved = await Upload.save(new File([Buffer.from("PNGDATA")], "x.png", { type: "image/png" }), { folder: "uploads" });
     const res = await Upload.serve([saved.filename], { folder: "uploads" });
@@ -417,6 +418,7 @@ test("Upload.serve: streams uploads with safe headers and blocks traversal", asy
     assert.equal((await Upload.serve("../secret")).status, 404);
     assert.equal((await Upload.serve(["nope.png"])).status, 404);
   } finally {
+    Config.setUserDataDir(null);
     Config.setAppDir(null);
   }
 });
@@ -696,8 +698,12 @@ test("make:ui copies components with their dependencies and a barrel", async () 
   const barrel = fs.readFileSync(path.join(cwd, "src", "ui", "index.js"), "utf8");
   assert.match(barrel, /datatable/);
   assert.doesNotMatch(barrel, /carousel/);
-  assert.match(fs.readFileSync(path.join(cwd, "src", "app", "globals.css"), "utf8"), /@import "..\/ui\/theme.css";/);
-  assert.ok(fs.existsSync(path.join(cwd, "postcss.config.mjs")));
+  const globals = fs.readFileSync(path.join(cwd, "src", "app", "globals.css"), "utf8");
+  assert.match(globals, /bootstrap\/dist\/css\/bootstrap\.min\.css/);
+  assert.match(globals, /@seip\/bootstrap-material\/css\/min/);
+  assert.match(globals, /@import "\.\.\/ui\/theme\.css";/);
+  assert.doesNotMatch(globals, /@import\s+["']tailwindcss["']/);
+  assert.equal(fs.existsSync(path.join(cwd, "postcss.config.mjs")), false);
 
   // Second run does not overwrite user edits
   fs.writeFileSync(path.join(cwd, "src", "ui", "button.jsx"), "// mine");

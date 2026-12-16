@@ -2,8 +2,16 @@
 
 import { Suspense, useActionState, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Alert, Button, Card, CardBody, CardHeader, Input, errorFor } from "{{UI_IMPORT}}";
+import { Alert, Button, Card, CardBody, Input, errorFor } from "{{UI_IMPORT}}";
 import { adminLoginAction, adminVerifyOtpAction } from "../actions";
+
+function ShieldIcon() {
+  return (
+    <svg width="40" height="40" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M12 1 3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm0 10.99h7c-.53 4.12-3.28 7.79-7 8.94V12H5V6.3l7-3.11v8.8z" />
+    </svg>
+  );
+}
 
 function LoginFormInner() {
   const router = useRouter();
@@ -42,30 +50,34 @@ function LoginFormInner() {
   const inOtpStep = Boolean(challengeToken);
 
   return (
-    <div className="flex min-h-dvh items-center justify-center bg-surface-2/40 px-4 py-12">
-      <Card className="w-full max-w-md">
-        <CardHeader
-          title={inOtpStep ? "Verificación en dos pasos" : "Acceso al Panel Admin"}
-          description={
-            inOtpStep
-              ? `Ingresa el código para ${challengeEmail}`
-              : "Autentícate con tu cuenta de administrador"
-          }
-        />
-        <CardBody className="space-y-4">
+    <div className="min-vh-100 d-flex align-items-center justify-content-center px-3 py-5">
+      <Card className="w-100 mdl-shadow-8dp" style={{ maxWidth: "26rem" }}>
+        <div className="card-header text-white py-4 px-4 border-0" style={{ background: "var(--mdl-primary)" }}>
+          <ShieldIcon />
+          <h1 className="h4 fw-normal mb-0 mt-2">
+            {inOtpStep ? "Verificación en dos pasos" : "Panel Admin"}
+          </h1>
+          {inOtpStep && (
+            <p className="mb-0 mt-1 small" style={{ opacity: 0.85 }}>
+              Ingresa el código para {challengeEmail}
+            </p>
+          )}
+        </div>
+
+        <CardBody className="p-4">
           {!inOtpStep ? (
-            <form key="login-form" action={loginFormAction} className="space-y-4">
+            <form key="login-form" action={loginFormAction}>
               <input type="hidden" name="next" value={nextUrl} />
 
               {loginState?.error && loginState?.message && (
-                <Alert tone="danger">{loginState.message}</Alert>
+                <Alert tone="danger" className="mb-3">{loginState.message}</Alert>
               )}
 
               <Input
+                material
                 name="email"
                 type="email"
-                label="Correo electrónico"
-                placeholder="admin@example.com"
+                label="Email"
                 autoComplete="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
@@ -74,32 +86,34 @@ function LoginFormInner() {
               />
 
               <Input
+                material
                 name="password"
                 type="password"
                 label="Contraseña"
-                placeholder="••••••••"
                 autoComplete="current-password"
                 error={errorFor(loginState?.errors, "password")}
                 required
               />
 
-              <Button type="submit" block loading={loginPending}>
-                Continuar
-              </Button>
+              <div className="d-flex justify-content-end mt-4">
+                <Button type="submit" loading={loginPending}>
+                  Continuar
+                </Button>
+              </div>
             </form>
           ) : (
-            <form key="otp-form" action={otpFormAction} className="space-y-4">
+            <form key="otp-form" action={otpFormAction}>
               <input type="hidden" name="challengeToken" value={challengeToken} />
 
               {otpState?.error && otpState?.message && (
-                <Alert tone="danger">{otpState.message}</Alert>
+                <Alert tone="danger" className="mb-3">{otpState.message}</Alert>
               )}
 
               <Input
+                material
                 name="code"
                 type="text"
-                label={useRecovery ? "Código de recuperación" : "Código de autenticación (6 dígitos)"}
-                placeholder={useRecovery ? "ABCD-EFGH" : "000000"}
+                label={useRecovery ? "Código de recuperación" : "Código 2FA (6 dígitos)"}
                 inputMode={useRecovery ? "text" : "numeric"}
                 autoComplete="one-time-code"
                 autoFocus
@@ -107,26 +121,29 @@ function LoginFormInner() {
                 required
               />
 
-              <div className="flex items-center justify-between text-xs">
-                <button
-                  type="button"
-                  onClick={() => setUseRecovery((v) => !v)}
-                  className="text-primary hover:underline"
-                >
-                  {useRecovery ? "Usar app autenticadora" : "Usar código de recuperación"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setChallengeToken("")}
-                  className="text-muted hover:text-fg"
-                >
-                  Cambiar cuenta
-                </button>
+              <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-4">
+                <div className="d-flex gap-1">
+                  <Button
+                    type="button"
+                    variant="link"
+                    size="xs"
+                    onClick={() => setUseRecovery((v) => !v)}
+                  >
+                    {useRecovery ? "Usar app" : "Recuperación"}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="flat"
+                    size="xs"
+                    onClick={() => setChallengeToken("")}
+                  >
+                    Cambiar
+                  </Button>
+                </div>
+                <Button type="submit" loading={otpPending}>
+                  Verificar
+                </Button>
               </div>
-
-              <Button type="submit" block loading={otpPending}>
-                Verificar e ingresar
-              </Button>
             </form>
           )}
         </CardBody>
@@ -137,7 +154,7 @@ function LoginFormInner() {
 
 export default function AdminLoginPage() {
   return (
-    <Suspense fallback={<div className="flex min-h-dvh items-center justify-center text-sm text-muted">Cargando…</div>}>
+    <Suspense fallback={<div className="min-vh-100 d-flex align-items-center justify-content-center small text-body-secondary">Cargando…</div>}>
       <LoginFormInner />
     </Suspense>
   );

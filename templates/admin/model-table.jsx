@@ -5,7 +5,7 @@ import { Badge, DataTable } from "{{UI_IMPORT}}";
 
 function formatCellValue(col, value) {
   if (value === null || value === undefined || value === "") {
-    return <span className="text-muted">—</span>;
+    return <span className="text-body-secondary">—</span>;
   }
 
   if (col.type === "boolean" || col.type === "bool") {
@@ -25,14 +25,14 @@ function formatCellValue(col, value) {
   if (col.type === "datetime" || col.type === "date" || col.type === "timestamp") {
     const parsed = new Date(value);
     if (!Number.isNaN(parsed.getTime())) {
-      return <span className="tabular-nums text-xs text-muted">{parsed.toLocaleString()}</span>;
+      return <span className="seip-tabular small text-body-secondary">{parsed.toLocaleString()}</span>;
     }
   }
 
   if (typeof value === "object") {
     const text = JSON.stringify(value);
     return (
-      <code className="block max-w-xs truncate rounded bg-surface-2 px-1.5 py-0.5 font-mono text-xs" title={text}>
+      <code className="d-inline-block text-truncate rounded px-1 font-monospace small bg-body-tertiary" style={{ maxWidth: "16rem" }} title={text}>
         {text}
       </code>
     );

@@ -11,8 +11,10 @@ const DEFAULT_DISALLOWED_PREFIXES = [
   "/login",
   "/register",
   "/auth",
+  "/forgot-password",
   "/reset-password",
   "/settings",
+  "/desktop",
 ];
 
 // Shared across Next.js module instances (app/sitemap.js may live in a different bundle).
@@ -130,6 +132,7 @@ class Seo {
         if (name.startsWith("_") || name.startsWith("@") || name.startsWith("[") || name === "node_modules") continue;
         if (name.startsWith("(")) {
           if (name.startsWith("(.")) continue; // intercepting route
+          if (/^\(desktop(?:[-_].*)?\)$/i.test(name)) continue; // desktop-only route group
           walk(path.join(dir, name), segments); // route group: no URL segment
           continue;
         }

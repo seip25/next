@@ -1,10 +1,10 @@
 import { cn } from "./utils";
 
 const sides = {
-  top: "bottom-full left-1/2 mb-2 -translate-x-1/2",
-  bottom: "top-full left-1/2 mt-2 -translate-x-1/2",
-  left: "right-full top-1/2 mr-2 -translate-y-1/2",
-  right: "left-full top-1/2 ml-2 -translate-y-1/2",
+  top: "seip-tooltip-top",
+  bottom: "seip-tooltip-bottom",
+  left: "seip-tooltip-left",
+  right: "seip-tooltip-right",
 };
 
 /**
@@ -13,17 +13,9 @@ const sides = {
  */
 export function Tooltip({ content, side = "top", className, children }) {
   return (
-    <span className="group/tooltip relative inline-flex">
+    <span className="seip-tooltip-wrap">
       {children}
-      <span
-        role="tooltip"
-        className={cn(
-          "pointer-events-none absolute z-50 w-max max-w-xs rounded-md bg-fg px-2 py-1 text-xs text-surface opacity-0 shadow transition-opacity",
-          "group-hover/tooltip:opacity-100 group-focus-within/tooltip:opacity-100",
-          sides[side] || sides.top,
-          className
-        )}
-      >
+      <span role="tooltip" className={cn("seip-tooltip-bubble", sides[side] || sides.top, className)}>
         {content}
       </span>
     </span>

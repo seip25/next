@@ -24,12 +24,12 @@ export default async function AdminModelPage({ params, searchParams }) {
   const result = await AdminKit.queryModel(entry, resolvedSearchParams);
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="d-flex flex-column gap-4">
+      <div className="d-flex flex-wrap align-items-center justify-content-between gap-2">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">{entry.label}</h1>
-          <p className="text-sm text-muted">
-            Tabla <code className="font-mono text-xs">{entry.table}</code> · {result.total} registro{result.total === 1 ? "" : "s"}
+          <h1 className="h4 mb-1 fw-semibold">{entry.label}</h1>
+          <p className="mb-0 small text-body-secondary">
+            Tabla <code className="font-monospace">{entry.table}</code> · {result.total} registro{result.total === 1 ? "" : "s"}
           </p>
         </div>
         <Badge tone="neutral">Solo lectura</Badge>

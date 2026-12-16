@@ -230,7 +230,7 @@ export const forgotPasswordAction = safeAction(
       });
 
       const baseUrl = await resolveBaseUrl();
-      const resetUrl = `${baseUrl}/reset-password?token=${encodeURIComponent(rawToken)}`;
+      const resetUrl = `${baseUrl}/auth/reset-password?token=${encodeURIComponent(rawToken)}`;
       const appName = process.env.APP_NAME || "App";
 
       const mailer = new Mailer();
@@ -482,5 +482,5 @@ export const disableTwoFactorAction = safeAction(
 export async function logoutAction() {
   const cookieStore = await cookies();
   await Auth.logout({ cookieKey: AUTH_COOKIE_KEY, cookieStore });
-  redirect("/login");
+  redirect("/auth/login");
 }

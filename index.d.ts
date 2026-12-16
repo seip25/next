@@ -65,6 +65,8 @@ export class Config {
   static appDir(): string;
   static dirname(): string;
   static isDesktop(): boolean;
+  static isWeb(): boolean;
+  static target(): "desktop" | "web";
   static setUserDataDir(dirPath: string): void;
   static userDataDir(): string;
   static props(): Record<string, any>;
@@ -177,6 +179,11 @@ export class Auth {
       protectedRoutes?: string[];
       guestOnlyRoutes?: string[];
       roleRoutes?: Record<string, string | string[]>;
+      desktopOnlyRoutes?: string[];
+      webOnlyRoutes?: string[];
+      desktopFallback?: string | null;
+      webFallback?: string | null;
+      isDesktop?: boolean;
       redirectToLogin?: string;
       redirectToDashboard?: string;
       redirectToForbidden?: string;

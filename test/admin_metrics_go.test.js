@@ -1,6 +1,7 @@
 import { describe, it, after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { pathToFileURL } from "node:url";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
@@ -224,9 +225,10 @@ describe("Metrics, AdminKit, Admin CLI, and Go Route Handlers", () => {
     fs.writeFileSync(path.join(goProj, "package.json"), JSON.stringify({ name: "my-next-app" }));
 
     // Create a sample model for `make:go model`
+    const modelUrl = pathToFileURL(path.resolve(import.meta.dirname, "..", "core", "model.js")).href;
     fs.writeFileSync(
       path.join(goProj, "src", "models", "product.js"),
-      `import { Model } from "${path.resolve(import.meta.dirname, "..", "core", "model.js")}";
+      `import { Model } from "${modelUrl}";
        export default class Product extends Model {
          static table = "products";
          static schema = {

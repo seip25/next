@@ -7,38 +7,39 @@ const TEMPLATE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 
 
 /**
  * Component registry: file + internal dependencies (copied automatically).
+ * Styled with Bootstrap 5.3 + @seip/bootstrap-material (zero Tailwind dependency).
  * `client: true` = has "use client" (hooks/state); the rest are server-safe.
  */
 export const UI_COMPONENTS = {
-  utils: { file: "utils.js", deps: [], description: "cn(), errorFor(), focusRing" },
-  spinner: { file: "spinner.jsx", deps: ["utils"], description: "Indicador de carga" },
+  utils: { file: "utils.js", deps: [], description: "cn(), errorFor(), lockBodyScroll()" },
+  spinner: { file: "spinner.jsx", deps: ["utils"], description: "Indicador de carga (Bootstrap spinner)" },
   skeleton: { file: "skeleton.jsx", deps: ["utils"], description: "Skeleton y SkeletonText (loading.js)" },
-  button: { file: "button.jsx", deps: ["utils", "spinner"], description: "Button + buttonClasses() para <Link>" },
-  input: { file: "input.jsx", deps: ["utils"], description: "Field, Input, Textarea (label, hint, error, íconos)" },
-  select: { file: "select.jsx", deps: ["utils", "input"], description: "Select nativo con estilo" },
-  checkbox: { file: "checkbox.jsx", deps: ["utils"], description: "Checkbox, Radio, Switch" },
-  card: { file: "card.jsx", deps: ["utils"], description: "Card, CardHeader, CardBody, CardFooter, StatCard" },
-  badge: { file: "badge.jsx", deps: ["utils"], description: "Badge de estado" },
-  alert: { file: "alert.jsx", deps: ["utils"], description: "Alert / banner inline" },
+  button: { file: "button.jsx", deps: ["utils", "spinner"], description: "Button Material + buttonClasses() para <Link>" },
+  input: { file: "input.jsx", deps: ["utils"], description: "Field, Input (standard / material), Textarea" },
+  select: { file: "select.jsx", deps: ["utils", "input"], description: "Select nativo (Bootstrap form-select)" },
+  checkbox: { file: "checkbox.jsx", deps: ["utils"], description: "Checkbox, Radio, Switch Material" },
+  card: { file: "card.jsx", deps: ["utils"], description: "Card Material, CardHeader, CardBody, CardFooter, StatCard" },
+  badge: { file: "badge.jsx", deps: ["utils"], description: "Badge pill de estado" },
+  alert: { file: "alert.jsx", deps: ["utils"], description: "Alert Material / banner inline" },
   "empty-state": { file: "empty-state.jsx", deps: ["utils"], description: "Estado vacío / sin resultados" },
   tooltip: { file: "tooltip.jsx", deps: ["utils"], description: "Tooltip solo CSS" },
   accordion: { file: "accordion.jsx", deps: ["utils"], description: "Accordion con <details> (sin JS)" },
-  tabs: { file: "tabs.jsx", deps: ["utils"], client: true, description: "Tabs accesibles (teclado)" },
-  dropdown: { file: "dropdown.jsx", deps: ["utils"], client: true, description: "Menú desplegable de acciones" },
-  pagination: { file: "pagination.jsx", deps: ["utils"], client: true, description: "Paginación (callbacks o links)" },
-  modal: { file: "modal.jsx", deps: ["utils", "button"], client: true, description: "Modal, useDisclosure, ConfirmProvider/useConfirm" },
+  tabs: { file: "tabs.jsx", deps: ["utils"], client: true, description: "Tabs Material accesibles (teclado)" },
+  dropdown: { file: "dropdown.jsx", deps: ["utils"], client: true, description: "Menú desplegable elevado de acciones" },
+  pagination: { file: "pagination.jsx", deps: ["utils"], client: true, description: "Paginación Bootstrap (callbacks o links)" },
+  modal: { file: "modal.jsx", deps: ["utils", "button"], client: true, description: "Modal Material, useDisclosure, ConfirmProvider/useConfirm" },
   drawer: { file: "drawer.jsx", deps: ["utils"], client: true, description: "Drawer lateral / bottom sheet" },
-  toast: { file: "toast.jsx", deps: ["utils"], client: true, description: "ToastProvider, useToast, useSnackbar, toast()" },
-  provider: { file: "provider.jsx", deps: ["toast", "modal"], client: true, description: "UIProvider (toasts + snackbar + confirm)" },
+  toast: { file: "toast.jsx", deps: ["utils"], client: true, description: "ToastProvider, useToast, useSnackbar (MDL snackbar), toast()" },
+  provider: { file: "provider.jsx", deps: ["toast", "modal"], client: true, description: "UIProvider (toasts + snackbar + confirm + MDL ripple)" },
   datatable: {
     file: "datatable.jsx",
     deps: ["utils", "input", "select", "button", "pagination", "skeleton", "empty-state", "spinner", "dropdown", "modal", "toast"],
     client: true,
-    description: "DataTable responsive: búsqueda, filtros, orden, paginación, selección, CSV",
+    description: "DataTable Material responsive: búsqueda, filtros, orden, paginación, selección, CSV",
   },
   carousel: { file: "carousel.jsx", deps: ["utils"], client: true, description: "Carousel con scroll-snap, autoplay y dots" },
   "file-upload": { file: "file-upload.jsx", deps: ["utils", "input"], client: true, description: "Dropzone con previews (Server Actions)" },
-  "theme-toggle": { file: "theme-toggle.jsx", deps: ["utils"], client: true, description: "ThemeToggle + useTheme + script anti-FOUC (light/dark/system)" },
+  "theme-toggle": { file: "theme-toggle.jsx", deps: ["utils"], client: true, description: "ThemeToggle + useTheme + anti-FOUC (data-bs-theme light/dark/auto)" },
   combobox: { file: "combobox.jsx", deps: ["utils", "input"], client: true, description: "Select buscable accesible con navegación por teclado" },
   command: { file: "command.jsx", deps: ["utils"], client: true, description: "CommandPalette (Ctrl+K / Cmd+K) con diálogo nativo y grupos" },
 };
@@ -106,7 +107,7 @@ function writeBarrel(targetDir) {
 }
 
 /**
- * Copies UI components (Tailwind v4) into the project so they can be edited freely.
+ * Copies UI components (Bootstrap 5.3 + @seip/bootstrap-material) into the project so they can be edited freely.
  * @param {string[]} names Components to copy (empty = all).
  * @param {{dir?: string, force?: boolean, list?: boolean, cwd?: string, silent?: boolean}} [options]
  * @returns {{dir: string, copied: string[], skipped: string[]}}
@@ -116,7 +117,7 @@ export function makeUi(names = [], options = {}) {
   const log = options.silent ? () => {} : console.log;
 
   if (options.list) {
-    log(colors.bold("\nComponentes disponibles (npx seip make:ui <nombre> [...]):\n"));
+    log(colors.bold("\nComponentes disponibles (Bootstrap 5.3 + @seip/bootstrap-material):\n"));
     for (const [name, entry] of Object.entries(UI_COMPONENTS)) {
       if (name === "utils") continue;
       log(`  ${colors.green(name.padEnd(13))} ${entry.client ? colors.yellow("client") : colors.cyan("server")}  ${colors.gray(entry.description)}`);
@@ -144,60 +145,70 @@ export function makeUi(names = [], options = {}) {
   writeBarrel(targetDir);
 
   const rel = path.relative(cwd, targetDir) || ".";
-  log(colors.bold.green(`\n[OK] UI en ./${rel}/`));
+  log(colors.bold.green(`\n[OK] UI (Bootstrap 5.3 + @seip/bootstrap-material) en ./${rel}/`));
   if (copied.length) log(colors.gray(`  Copiados: ${copied.join(", ")}`));
   if (skipped.length) log(colors.yellow(`  Ya existían (no se tocaron, usa --force para reemplazar): ${skipped.join(", ")}`));
 
-  // Tailwind v4 checks
+  // Bootstrap 5.3 + @seip/bootstrap-material checks
   const pkg = readJson(path.join(cwd, "package.json")) || {};
   const deps = { ...pkg.dependencies, ...pkg.devDependencies };
-  const twVersion = deps.tailwindcss;
-  if (!twVersion) {
-    log(colors.yellow("\n[!] Tailwind CSS no está instalado. Instálalo (v4):"));
-    log(colors.white("    npm install -D tailwindcss @tailwindcss/postcss"));
-  } else if (/^[~^]?[0-3]\./.test(twVersion)) {
-    log(colors.yellow(`\n[!] Tienes tailwindcss ${twVersion}. Estos componentes usan Tailwind v4: npx @tailwindcss/upgrade`));
-  }
-  const postcss = ["postcss.config.mjs", "postcss.config.js", "postcss.config.cjs"].find((f) => fs.existsSync(path.join(cwd, f)));
-  if (!postcss) {
-    fs.writeFileSync(
-      path.join(cwd, "postcss.config.mjs"),
-      'export default {\n  plugins: { "@tailwindcss/postcss": {} },\n};\n',
-      "utf8"
-    );
-    log(colors.gray("  Creado postcss.config.mjs con @tailwindcss/postcss"));
+  const missing = [];
+  if (!deps.bootstrap) missing.push("bootstrap");
+  if (!deps["@seip/bootstrap-material"]) missing.push("@seip/bootstrap-material");
+  if (missing.length > 0) {
+    log(colors.yellow(`\n[!] Faltan paquetes de estilos (${missing.join(", ")}). Instálalos:`));
+    log(colors.white(`    npm install ${missing.join(" ")}`));
   }
 
-  // Import theme.css in the global stylesheet
+  // Import Bootstrap + @seip/bootstrap-material + theme.css in the global stylesheet
   const globalCss = findGlobalCss(cwd);
+  const bsImport = '@import "bootstrap/dist/css/bootstrap.min.css";';
+  const mdlImport = '@import "@seip/bootstrap-material/css/min";';
+
   if (globalCss) {
     let css = fs.readFileSync(globalCss, "utf8");
     let themeRel = path.relative(path.dirname(globalCss), path.join(targetDir, "theme.css")).split(path.sep).join("/");
     if (!themeRel.startsWith(".")) themeRel = `./${themeRel}`;
-    if (!css.includes("theme.css")) {
-      const importLine = `@import "${themeRel}";`;
-      if (/@import\s+["']tailwindcss["'];?/.test(css)) {
-        css = css.replace(/(@import\s+["']tailwindcss["'];?)/, `$1\n${importLine}`);
-      } else {
-        css = `@import "tailwindcss";\n${importLine}\n\n${css}`;
-      }
+    const themeImport = `@import "${themeRel}";`;
+
+    let changed = false;
+    // Remove legacy Tailwind import if present
+    if (/@import\s+["']tailwindcss["'];?/.test(css)) {
+      css = css.replace(/@import\s+["']tailwindcss["'];?\r?\n?/g, "");
+      changed = true;
+    }
+
+    const headerImports = [];
+    if (!css.includes("bootstrap/dist/css/bootstrap")) headerImports.push(bsImport);
+    if (!css.includes("@seip/bootstrap-material")) headerImports.push(mdlImport);
+    if (!css.includes("theme.css")) headerImports.push(themeImport);
+
+    if (headerImports.length > 0) {
+      css = `${headerImports.join("\n")}\n${css.trimStart()}`;
+      changed = true;
+    }
+
+    if (changed) {
       fs.writeFileSync(globalCss, css, "utf8");
-      log(colors.gray(`  ${path.relative(cwd, globalCss)}: agregado ${importLine}`));
+      log(colors.gray(`  ${path.relative(cwd, globalCss)}: configurado Bootstrap 5.3 + @seip/bootstrap-material + theme.css`));
     }
   } else {
     log(colors.yellow("\n[!] No encontré globals.css. En tu CSS global agrega:"));
-    log(colors.white(`    @import "tailwindcss";\n    @import "<ruta>/${path.basename(targetDir)}/theme.css";`));
+    log(colors.white(`    ${bsImport}`));
+    log(colors.white(`    ${mdlImport}`));
+    log(colors.white(`    @import "<ruta>/${path.basename(targetDir)}/theme.css";`));
   }
 
   log(colors.bold("\nSiguientes pasos:"));
   if (keys.includes("provider") || keys.includes("toast")) {
     log(colors.white("  1. En app/layout.js envuelve la app:"));
     log(colors.gray('       import { UIProvider } from "@/ui/provider";'));
-    log(colors.gray("       <body><UIProvider>{children}</UIProvider></body>"));
+    log(colors.gray('       import { THEME_INIT_SCRIPT } from "@/ui/theme-toggle";'));
+    log(colors.gray('       <html lang="es" suppressHydrationWarning><head><script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} /></head>'));
+    log(colors.gray("       <body><UIProvider>{children}</UIProvider></body></html>"));
   }
   log(colors.white('  2. Importa: import { Button, Input, DataTable } from "@/ui";'));
-  log(colors.gray("     (el alias @/* viene en create-next-app; si no lo tienes usa rutas relativas)"));
-  log(colors.white("  3. Los archivos son tuyos: edítalos. Cambia colores en theme.css (--ui-primary, ...).\n"));
+  log(colors.white("  3. Personaliza colores en theme.css (--mdl-primary, --mdl-accent, ...).\n"));
 
   return { dir: targetDir, copied, skipped };
 }

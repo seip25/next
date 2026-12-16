@@ -15,7 +15,7 @@ export default async function AdminLayout({ children }) {
   const isAdmin = Boolean(user && Auth.hasRole(user, ADMIN_ROLES));
 
   if (!isAdmin) {
-    return <div className="min-h-dvh bg-surface text-fg">{children}</div>;
+    return <div className="min-vh-100">{children}</div>;
   }
 
   return (

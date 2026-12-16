@@ -127,74 +127,79 @@ export function LogsViewer({ initialLogs }) {
   ];
 
   return (
-    <div className="space-y-4">
-      {feedback && (
-        <Alert tone={feedback.tone} title={feedback.message} />
-      )}
+    <div className="d-flex flex-column gap-4">
+      {feedback && <Alert tone={feedback.tone} title={feedback.message} />}
 
       <Card>
         <CardHeader
           title="Filtros y archivos de log"
           description={`Directorio: ${logs.logDir || "logs"} · ${logs.total || 0} entradas`}
         />
-        <CardBody className="space-y-4">
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-            <Select
-              aria-label="Filtrar por fecha"
-              value={date}
-              options={dateOptions}
-              onChange={(e) => {
-                const v = e.target.value;
-                setDate(v);
-                fetchLogs({ date: v });
-              }}
-            />
-            <Select
-              aria-label="Filtrar por tipo"
-              value={type}
-              options={typeOptions}
-              onChange={(e) => {
-                const v = e.target.value;
-                setType(v);
-                fetchLogs({ type: v });
-              }}
-            />
-            <Select
-              aria-label="Filtrar por nivel"
-              value={level}
-              options={levelOptions}
-              onChange={(e) => {
-                const v = e.target.value;
-                setLevel(v);
-                fetchLogs({ level: v });
-              }}
-            />
-            <Input
-              aria-label="Buscar en logs"
-              placeholder="Buscar mensaje o stack..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") fetchLogs();
-              }}
-            />
-            <div className="flex flex-wrap items-center gap-2">
+        <CardBody className="d-flex flex-column gap-3">
+          <div className="row g-2 align-items-end">
+            <div className="col-12 col-sm-6 col-lg-2">
+              <Select
+                size="sm"
+                aria-label="Filtrar por fecha"
+                value={date}
+                options={dateOptions}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  setDate(v);
+                  fetchLogs({ date: v });
+                }}
+              />
+            </div>
+            <div className="col-12 col-sm-6 col-lg-2">
+              <Select
+                size="sm"
+                aria-label="Filtrar por tipo"
+                value={type}
+                options={typeOptions}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  setType(v);
+                  fetchLogs({ type: v });
+                }}
+              />
+            </div>
+            <div className="col-12 col-sm-6 col-lg-2">
+              <Select
+                size="sm"
+                aria-label="Filtrar por nivel"
+                value={level}
+                options={levelOptions}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  setLevel(v);
+                  fetchLogs({ level: v });
+                }}
+              />
+            </div>
+            <div className="col-12 col-sm-6 col-lg-3">
+              <Input
+                size="sm"
+                aria-label="Buscar en logs"
+                placeholder="Buscar mensaje o stack..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") fetchLogs();
+                }}
+              />
+            </div>
+            <div className="col-12 col-lg-3 d-flex flex-wrap gap-2">
               <Button variant="secondary" size="sm" loading={loading} onClick={() => fetchLogs()}>
                 Filtrar
               </Button>
-              <Button
-                variant="danger"
-                size="sm"
-                loading={clearing}
-                onClick={() => handleClear(true)}
-              >
+              <Button variant="danger" size="sm" loading={clearing} onClick={() => handleClear(true)}>
                 Limpiar todo
               </Button>
             </div>
           </div>
 
           {logs.files && logs.files.length > 0 && (
-            <div className="flex flex-wrap gap-2 pt-1">
+            <div className="d-flex flex-wrap gap-2 pt-1">
               {logs.files.slice(0, 12).map((f) => (
                 <button
                   key={`${f.date}-${f.filename}`}
@@ -204,10 +209,11 @@ export function LogsViewer({ initialLogs }) {
                     setType(f.type);
                     fetchLogs({ date: f.date, type: f.type });
                   }}
-                  className="inline-flex items-center gap-1.5 rounded-ui border border-border bg-surface-2 px-2.5 py-1 text-xs font-mono text-fg transition hover:border-primary/50 hover:text-primary"
+                  className="mdl-chip border-0"
+                  style={{ cursor: "pointer" }}
                 >
-                  <span>{f.date}/{f.filename}</span>
-                  <span className="text-muted">({formatBytes(f.size)})</span>
+                  <span className="font-monospace">{f.date}/{f.filename}</span>
+                  <span className="opacity-75">({formatBytes(f.size)})</span>
                 </button>
               ))}
             </div>
@@ -216,34 +222,32 @@ export function LogsViewer({ initialLogs }) {
       </Card>
 
       <Card>
-        <CardBody className="divide-y divide-border p-0">
+        <div className="list-group list-group-flush">
           {!logs.entries || logs.entries.length === 0 ? (
-            <div className="px-4 py-10 text-center text-sm text-muted">
+            <div className="p-5 text-center small text-body-secondary">
               No hay registros de log para los filtros seleccionados.
             </div>
           ) : (
             logs.entries.map((entry, idx) => (
-              <div key={`${entry.ts}-${idx}`} className="space-y-2 p-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Badge tone={levelTone(entry.level)} dot>
-                      {String(entry.level || "info").toUpperCase()}
-                    </Badge>
-                    <Badge tone="neutral">{entry.type || "app"}.log</Badge>
-                    <span className="text-xs font-mono text-muted">
-                      {entry.ts ? new Date(entry.ts).toLocaleString() : entry.date}
-                    </span>
-                  </div>
+              <div key={`${entry.ts}-${idx}`} className="list-group-item d-flex flex-column gap-2 py-3">
+                <div className="d-flex flex-wrap align-items-center gap-2">
+                  <Badge tone={levelTone(entry.level)} dot>
+                    {String(entry.level || "info").toUpperCase()}
+                  </Badge>
+                  <Badge tone="neutral">{entry.type || "app"}.log</Badge>
+                  <span className="small font-monospace text-body-secondary">
+                    {entry.ts ? new Date(entry.ts).toLocaleString() : entry.date}
+                  </span>
                 </div>
 
-                <p className="text-sm font-medium text-fg break-words">{entry.message}</p>
+                <p className="mb-0 small fw-medium text-break">{entry.message}</p>
 
                 {entry.meta && (
-                  <details className="rounded-ui border border-border bg-surface-2/60 px-3 py-2 text-xs">
-                    <summary className="cursor-pointer select-none font-medium text-muted hover:text-fg">
+                  <details className="rounded border bg-body-tertiary px-3 py-2 small">
+                    <summary className="fw-medium text-body-secondary" style={{ cursor: "pointer" }}>
                       Ver detalles y stack trace
                     </summary>
-                    <pre className="mt-2 overflow-x-auto whitespace-pre-wrap font-mono text-[11px] leading-relaxed text-fg">
+                    <pre className="mt-2 mb-0 overflow-auto font-monospace" style={{ fontSize: "0.75rem" }}>
                       {JSON.stringify(entry.meta, null, 2)}
                     </pre>
                   </details>
@@ -251,7 +255,7 @@ export function LogsViewer({ initialLogs }) {
               </div>
             ))
           )}
-        </CardBody>
+        </div>
       </Card>
     </div>
   );

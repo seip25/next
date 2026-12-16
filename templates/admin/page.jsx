@@ -4,7 +4,7 @@ import { Auth } from "@seip/nextjs/auth";
 import { AdminKit } from "@seip/nextjs/admin";
 import { Cache } from "@seip/nextjs/cache";
 import { Metrics } from "@seip/nextjs/metrics";
-import { Card, CardBody, CardHeader } from "{{UI_IMPORT}}";
+import { Card, CardBody, CardFooter, buttonClasses } from "{{UI_IMPORT}}";
 import MetricsDashboard from "./metrics-dashboard";
 import { ADMIN_COOKIE_KEY, ADMIN_ROLES, adminRegistry } from "./admin.config";
 
@@ -25,11 +25,11 @@ export default async function AdminDashboardPage() {
   const initialCache = Cache.stats();
 
   return (
-    <div className="space-y-6">
-      <div className="space-y-1">
-        <h1 className="text-2xl font-semibold tracking-tight">Resumen del servidor</h1>
-        <p className="text-sm text-muted">
-          Monitoreo de recursos en tiempo real y acceso de solo lectura a tus modelos.
+    <div className="d-flex flex-column gap-4">
+      <div>
+        <h1 className="h4 mb-1 fw-semibold">Resumen del servidor</h1>
+        <p className="mb-0 small text-body-secondary">
+          Monitoreo de recursos en tiempo real, purga de caché y acceso de solo lectura a tus modelos.
         </p>
       </div>
 
@@ -39,18 +39,30 @@ export default async function AdminDashboardPage() {
         streamEndpoint={streamEndpoint}
       />
 
-      <section className="space-y-3">
-        <h2 className="text-base font-semibold tracking-tight">Modelos registrados</h2>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <section className="d-flex flex-column gap-3">
+        <h2 className="h6 mb-0 fw-semibold">Modelos registrados</h2>
+        <div className="row g-3">
           {adminRegistry.menu.map((item) => (
-            <Link key={item.slug} href={`/admin/models/${item.slug}`} className="block">
-              <Card interactive>
-                <CardHeader title={item.label} description={`Tabla: ${item.table}`} />
-                <CardBody className="pt-3 text-xs text-muted">
-                  Ver registros, buscar y filtrar →
+            <div key={item.slug} className="col-12 col-sm-6 col-lg-4">
+              <Card interactive className="h-100 d-flex flex-column">
+                <CardBody className="flex-grow-1 p-4">
+                  <div className="text-primary mb-2" aria-hidden="true">
+                    <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor">
+                      <path d="M3 5v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2H5c-1.11 0-2 .9-2 2zm16 14H5v-3h14v3zm0-5H5v-3h14v3zm0-5H5V6h14v3z" />
+                    </svg>
+                  </div>
+                  <h3 className="h5 fw-normal mb-1 text-body-emphasis">{item.label}</h3>
+                  <p className="mb-0 small text-body-secondary">
+                    Tabla <code className="font-monospace">{item.table}</code> · Solo lectura, búsqueda y filtros.
+                  </p>
                 </CardBody>
+                <CardFooter>
+                  <Link href={`/admin/models/${item.slug}`} className={buttonClasses({ variant: "link", size: "sm" })}>
+                    Abrir
+                  </Link>
+                </CardFooter>
               </Card>
-            </Link>
+            </div>
           ))}
         </div>
       </section>

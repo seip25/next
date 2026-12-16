@@ -4,74 +4,37 @@ import colors from "../util/colors.js";
 import { parseEnv } from "./ecosystem.js";
 
 /**
- * Generates production-ready Nginx reverse proxy configuration for Next.js on VPS.
- * Keepalive upstream, public asset caching, 100M upload limits, Gzip, optional
- * WebSocket worker proxy and a Certbot-friendly flow (HTTP first, --ssl for the final config).
+ * Builds production-ready Nginx reverse proxy configuration string for Next.js on VPS.
+ * @param {Object} [options={}]
+ * @returns {{ nginxConf: string, domain: string, serverNames: string, certbotDomains: string, upstreamName: string, publicRoot: string }}
  */
-export function generateNginxConfig() {
-  const cwd = process.cwd();
-  const env = parseEnv(path.join(cwd, ".env"));
-  const rawArgs = process.argv.slice(2).filter((a) => a !== "nginx:conf" && a !== "nginx");
+export function buildNginxConfig(options = {}) {
+  let domain = String(options.domain || "example.com")
+    .replace(/^https?:\/\//, "")
+    .replace(/\/.*$/, "")
+    .replace(/:\d+$/, "")
+    .trim() || "example.com";
 
-  let domainArg = null;
-  let portArg = null;
-  let rootArg = null;
-
-  for (let i = 0; i < rawArgs.length; i++) {
-    const arg = rawArgs[i];
-    if (arg === "--root" && rawArgs[i + 1]) {
-      rootArg = rawArgs[++i];
-    } else if (arg.startsWith("--root=")) {
-      rootArg = arg.split("=")[1];
-    } else if (!isNaN(Number(arg))) {
-      portArg = arg;
-    } else if (arg.startsWith("/") || /^[a-zA-Z]:[\\/]/.test(arg)) {
-      rootArg = arg;
-    } else if (!arg.startsWith("-") && !domainArg) {
-      domainArg = arg;
-    }
-  }
-
-  let domain = domainArg;
-  if (!domain && env.APP_URL) {
-    try {
-      const parsed = new URL(env.APP_URL.includes("://") ? env.APP_URL : `http://${env.APP_URL}`);
-      domain = parsed.hostname;
-    } catch {
-      domain = env.APP_URL.replace(/^https?:\/\//, "").split("/")[0].split(":")[0];
-    }
-  }
-
-  if (!domain) domain = "example.com";
-  domain = domain.replace(/^https?:\/\//, "").replace(/\/.*$/, "").replace(/:\d+$/, "").trim();
-
-  const port = portArg ? parseInt(portArg, 10) : parseInt(env.PORT || "3000", 10);
-  const projectRoot = (rootArg || cwd).replace(/\\/g, "/").replace(/\/$/, "");
+  const port = Number(options.port || 3000) || 3000;
+  const projectRoot = String(options.projectRoot || `/var/www/${domain}`)
+    .replace(/\\/g, "/")
+    .replace(/\/$/, "");
   const publicRoot = `${projectRoot}/public`;
 
   const upstreamName = `nextjs_${domain.replace(/[^a-zA-Z0-9_]/g, "_")}`;
-  // Per-site variable name: two site files defining the same map variable make nginx fail.
   const connVar = `${upstreamName}_connection`;
 
-  // www.<domain> only for apex domains (example.com), unless forced with --www / --no-www.
-  const includeWww = rawArgs.includes("--no-www")
-    ? false
-    : rawArgs.includes("--www") || (!domain.startsWith("www.") && domain.split(".").length === 2);
+  const includeWww =
+    options.includeWww !== undefined
+      ? Boolean(options.includeWww)
+      : !domain.startsWith("www.") && domain.split(".").length === 2;
   const serverNames = includeWww ? `${domain} www.${domain}` : domain;
   const certbotDomains = includeWww ? `-d ${domain} -d www.${domain}` : `-d ${domain}`;
 
-  const wsCandidates = ["server/ws.js", "ws.js", "server/websocket.js"];
-  const withWs =
-    rawArgs.includes("--with-ws") ||
-    Boolean(env.WS_PORT) ||
-    wsCandidates.some((f) => fs.existsSync(path.join(cwd, f)));
-  const wsPort = parseInt(env.WS_PORT || "3001", 10);
-  const wsPath = env.WS_PATH || "/ws";
-
-  // --ssl prints the final HTTPS config (only once the Let's Encrypt certificate exists).
-  // By default an HTTP-only config is generated: `nginx -t` passes before the certificate
-  // exists, and `certbot --nginx` adds the 443 server + redirect itself.
-  const withSsl = rawArgs.includes("--ssl");
+  const withWs = Boolean(options.withWs);
+  const wsPort = Number(options.wsPort || 3001) || 3001;
+  const wsPath = options.wsPath || "/ws";
+  const withSsl = Boolean(options.withSsl);
 
   const proxyHeaders = [
     "        proxy_http_version 1.1;",
@@ -199,7 +162,6 @@ server {
 
 # HTTPS - Next.js Reverse Proxy
 server {
-    # "listen ... http2" works on every nginx version ("http2 on;" needs nginx >= 1.25.1).
     listen 443 ssl http2;
     listen [::]:443 ssl http2;
     server_name ${serverNames};
@@ -214,7 +176,7 @@ ${locations}
 }
 `
     : `${header}
-# HTTP server. Certbot (step 4) adds the HTTPS server and the HTTP -> HTTPS redirect.
+# HTTP server. Certbot adds the HTTPS server and the HTTP -> HTTPS redirect.
 server {
     listen 80;
     listen [::]:80;
@@ -224,18 +186,87 @@ ${locations}
 }
 `;
 
+  return { nginxConf, domain, serverNames, certbotDomains, upstreamName, publicRoot };
+}
+
+/**
+ * CLI command: generates and prints production-ready Nginx reverse proxy configuration.
+ */
+export function generateNginxConfig() {
+  const cwd = process.cwd();
+  const env = parseEnv(path.join(cwd, ".env"));
+  const rawArgs = process.argv.slice(2).filter((a) => a !== "nginx:conf" && a !== "nginx");
+
+  let domainArg = null;
+  let portArg = null;
+  let rootArg = null;
+
+  for (let i = 0; i < rawArgs.length; i++) {
+    const arg = rawArgs[i];
+    if (arg === "--root" && rawArgs[i + 1]) {
+      rootArg = rawArgs[++i];
+    } else if (arg.startsWith("--root=")) {
+      rootArg = arg.split("=")[1];
+    } else if (!isNaN(Number(arg))) {
+      portArg = arg;
+    } else if (arg.startsWith("/") || /^[a-zA-Z]:[\\/]/.test(arg)) {
+      rootArg = arg;
+    } else if (!arg.startsWith("-") && !domainArg) {
+      domainArg = arg;
+    }
+  }
+
+  let domain = domainArg;
+  if (!domain && env.APP_URL) {
+    try {
+      const parsed = new URL(env.APP_URL.includes("://") ? env.APP_URL : `http://${env.APP_URL}`);
+      domain = parsed.hostname;
+    } catch {
+      domain = env.APP_URL.replace(/^https?:\/\//, "").split("/")[0].split(":")[0];
+    }
+  }
+  if (!domain) domain = "example.com";
+
+  const port = portArg ? parseInt(portArg, 10) : parseInt(env.PORT || "3000", 10);
+  const projectRoot = (rootArg || cwd).replace(/\\/g, "/").replace(/\/$/, "");
+  const includeWww = rawArgs.includes("--no-www")
+    ? false
+    : rawArgs.includes("--www")
+      ? true
+      : undefined;
+
+  const wsCandidates = ["server/ws.js", "ws.js", "server/websocket.js"];
+  const withWs =
+    rawArgs.includes("--with-ws") ||
+    Boolean(env.WS_PORT) ||
+    wsCandidates.some((f) => fs.existsSync(path.join(cwd, f)));
+  const wsPort = parseInt(env.WS_PORT || "3001", 10);
+  const wsPath = env.WS_PATH || "/ws";
+  const withSsl = rawArgs.includes("--ssl");
+
+  const built = buildNginxConfig({
+    domain,
+    port,
+    projectRoot,
+    includeWww,
+    withWs,
+    wsPort,
+    wsPath,
+    withSsl,
+  });
+
   console.log(colors.bold.cyan("============================================================="));
-  console.log(colors.bold.cyan(` Nginx Reverse Proxy & Certbot Setup for: ${domain}`));
+  console.log(colors.bold.cyan(` Nginx Reverse Proxy & Certbot Setup for: ${built.domain}`));
   console.log(colors.bold.cyan("=============================================================\n"));
 
   console.log(colors.yellow("1. Crea el archivo de configuración en tu VPS:"));
-  console.log(colors.green(`   sudo nano /etc/nginx/sites-available/${domain}\n`));
+  console.log(colors.green(`   sudo nano /etc/nginx/sites-available/${built.domain}\n`));
 
   console.log(colors.yellow("2. Pega la siguiente configuración:\n"));
-  console.log(colors.white(nginxConf));
+  console.log(colors.white(built.nginxConf));
 
   console.log(colors.yellow("3. Habilita el sitio y recarga Nginx:"));
-  console.log(colors.green(`   sudo ln -s /etc/nginx/sites-available/${domain} /etc/nginx/sites-enabled/`));
+  console.log(colors.green(`   sudo ln -s /etc/nginx/sites-available/${built.domain} /etc/nginx/sites-enabled/`));
   console.log(colors.green("   sudo nginx -t"));
   console.log(colors.green("   sudo systemctl reload nginx\n"));
 
@@ -244,7 +275,7 @@ ${locations}
     console.log(colors.green("   sudo nginx -t && sudo systemctl reload nginx\n"));
   } else {
     console.log(colors.yellow("4. Genera el certificado SSL gratis con Certbot (agrega HTTPS y la redirección):"));
-    console.log(colors.green(`   sudo certbot --nginx ${certbotDomains}\n`));
+    console.log(colors.green(`   sudo certbot --nginx ${built.certbotDomains}\n`));
   }
   console.log(colors.bold.cyan("============================================================="));
 }

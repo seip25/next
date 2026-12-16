@@ -57,13 +57,13 @@ export function ProfileClient({ initialUser }) {
   const isExternalProvider = Boolean(initialUser?.externalProvider);
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6 px-4 py-10">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+    <div className="mx-auto d-flex flex-column gap-4" style={{ maxWidth: "48rem" }}>
+      <div className="d-flex flex-wrap align-items-center justify-content-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-fg">Mi perfil y seguridad</h1>
-          <p className="text-sm text-muted">{initialUser?.email}</p>
+          <h1 className="h4 mb-1 fw-semibold">Mi perfil y seguridad</h1>
+          <p className="mb-0 small text-body-secondary">{initialUser?.email}</p>
         </div>
-        <Link href="/dashboard">
+        <Link href="/dashboard" className="text-decoration-none">
           <Button variant="outline" size="sm">Volver al panel</Button>
         </Link>
       </div>
@@ -76,7 +76,7 @@ export function ProfileClient({ initialUser }) {
 
       <Card>
         <CardHeader title="Datos personales" description="Actualiza tu nombre visible" />
-        <CardBody className="space-y-4">
+        <CardBody className="d-flex flex-column gap-3">
           {profileState?.error && profileState?.message && (
             <Alert tone="danger">{profileState.message}</Alert>
           )}
@@ -84,7 +84,7 @@ export function ProfileClient({ initialUser }) {
             <Alert tone="success">{profileState.message}</Alert>
           )}
 
-          <form action={profileAction} className="space-y-4">
+          <form action={profileAction} className="d-flex flex-column gap-3">
             <Input
               name="name"
               label="Nombre"
@@ -99,9 +99,11 @@ export function ProfileClient({ initialUser }) {
               value={initialUser?.email || ""}
               disabled
             />
-            <Button type="submit" loading={profilePending} disabled={isExternalProvider}>
-              Guardar cambios
-            </Button>
+            <div>
+              <Button type="submit" loading={profilePending} disabled={isExternalProvider}>
+                Guardar cambios
+              </Button>
+            </div>
           </form>
         </CardBody>
       </Card>
@@ -116,12 +118,14 @@ export function ProfileClient({ initialUser }) {
             </Badge>
           }
         />
-        <CardBody className="space-y-4">
+        <CardBody className="d-flex flex-column gap-3">
           {recoveryCodes && recoveryCodes.length > 0 && (
             <Alert tone="success" title="Guarda tus códigos de recuperación (se muestran una sola vez)">
-              <div className="mt-2 grid grid-cols-2 gap-1.5 font-mono text-xs">
+              <div className="row g-2 mt-1 font-monospace small">
                 {recoveryCodes.map((rc) => (
-                  <code key={rc} className="rounded bg-surface px-2 py-1">{rc}</code>
+                  <div key={rc} className="col-6">
+                    <code className="d-block rounded px-2 py-1 bg-body">{rc}</code>
+                  </div>
                 ))}
               </div>
             </Alert>
@@ -149,24 +153,25 @@ export function ProfileClient({ initialUser }) {
           )}
 
           {!otpEnabled && setupData && (
-            <div className="space-y-4 rounded-ui border border-border bg-surface-2/40 p-4">
-              <p className="text-sm text-fg">
+            <div className="p-3 border rounded bg-body-tertiary d-flex flex-column gap-3">
+              <p className="mb-0 small">
                 1. Escanea el código QR con tu app de autenticación o ingresa la clave manualmente:
               </p>
 
               <div
-                className="mx-auto w-fit rounded-ui border border-border bg-white p-3"
+                className="mx-auto p-3 bg-white border rounded"
+                style={{ width: "fit-content" }}
                 dangerouslySetInnerHTML={{ __html: setupData.qrSvg }}
               />
 
               <div className="text-center">
-                <p className="text-xs text-muted">Clave secreta Base32</p>
-                <code className="mt-1 inline-block rounded bg-surface px-3 py-1 font-mono text-xs font-semibold text-fg">
+                <p className="mb-1 small text-body-secondary">Clave secreta Base32</p>
+                <code className="d-inline-block rounded px-3 py-1 bg-body font-monospace small fw-semibold">
                   {setupData.secret}
                 </code>
               </div>
 
-              <form action={confirmAction} className="space-y-3">
+              <form action={confirmAction} className="d-flex flex-column gap-3">
                 <input type="hidden" name="setupToken" value={setupData.setupToken} />
                 <Input
                   name="code"
@@ -176,11 +181,11 @@ export function ProfileClient({ initialUser }) {
                   error={errorFor(confirmState?.errors, "code")}
                   required
                 />
-                <div className="flex flex-wrap gap-2">
+                <div className="d-flex flex-wrap gap-2">
                   <Button type="submit" loading={confirmPending}>
                     Confirmar y activar 2FA
                   </Button>
-                  <Button type="button" variant="ghost" onClick={() => setSetupData(null)}>
+                  <Button type="button" variant="flat" onClick={() => setSetupData(null)}>
                     Cancelar
                   </Button>
                 </div>
@@ -189,7 +194,7 @@ export function ProfileClient({ initialUser }) {
           )}
 
           {otpEnabled && (
-            <form action={disableAction} className="space-y-3">
+            <form action={disableAction} className="d-flex flex-column gap-3">
               <Input
                 name="password"
                 type="password"
@@ -199,9 +204,11 @@ export function ProfileClient({ initialUser }) {
                 error={errorFor(disableState?.errors, "password")}
                 required
               />
-              <Button type="submit" variant="danger" loading={disablePending}>
-                Desactivar 2FA
-              </Button>
+              <div>
+                <Button type="submit" variant="danger" loading={disablePending}>
+                  Desactivar 2FA
+                </Button>
+              </div>
             </form>
           )}
         </CardBody>
@@ -209,7 +216,7 @@ export function ProfileClient({ initialUser }) {
 
       <Card>
         <CardHeader title="Cambiar contraseña" description="Usa al menos 8 caracteres" />
-        <CardBody className="space-y-4">
+        <CardBody className="d-flex flex-column gap-3">
           {pwdState?.error && pwdState?.message && (
             <Alert tone="danger">{pwdState.message}</Alert>
           )}
@@ -217,7 +224,7 @@ export function ProfileClient({ initialUser }) {
             <Alert tone="success">{pwdState.message}</Alert>
           )}
 
-          <form action={pwdAction} className="space-y-4">
+          <form action={pwdAction} className="d-flex flex-column gap-3">
             <Input
               name="currentPassword"
               type="password"
@@ -234,9 +241,11 @@ export function ProfileClient({ initialUser }) {
               error={errorFor(pwdState?.errors, "newPassword")}
               required
             />
-            <Button type="submit" variant="secondary" loading={pwdPending} disabled={isExternalProvider}>
-              Actualizar contraseña
-            </Button>
+            <div>
+              <Button type="submit" variant="secondary" loading={pwdPending} disabled={isExternalProvider}>
+                Actualizar contraseña
+              </Button>
+            </div>
           </form>
         </CardBody>
       </Card>

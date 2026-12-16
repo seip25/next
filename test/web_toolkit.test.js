@@ -358,7 +358,22 @@ test("CLIs: setupAdmin (with logs/cache & no CSV), makeAuth (JS/TS + better-auth
     await fsp.mkdir(path.join(appDir, "src", "app"), { recursive: true });
     await fsp.mkdir(path.join(appDir, "src", "models"), { recursive: true });
     await fsp.mkdir(path.join(appDir, "node_modules", "@seip"), { recursive: true });
-    await fsp.symlink(REPO_ROOT, path.join(appDir, "node_modules", "@seip", "nextjs"), "dir");
+    try {
+      await fsp.symlink(
+        REPO_ROOT,
+        path.join(appDir, "node_modules", "@seip", "nextjs"),
+        process.platform === "win32" ? "junction" : "dir"
+      );
+    } catch {
+      const pkgDir = path.join(appDir, "node_modules", "@seip", "nextjs");
+      await fsp.mkdir(path.join(pkgDir, "core"), { recursive: true });
+      const rootPkg = JSON.parse(await fsp.readFile(path.join(REPO_ROOT, "package.json"), "utf8"));
+      await fsp.writeFile(path.join(pkgDir, "package.json"), JSON.stringify(rootPkg, null, 2));
+      const rootIndexUrl = new URL("../index.js", import.meta.url).href;
+      const rootModelUrl = new URL("../core/model.js", import.meta.url).href;
+      await fsp.writeFile(path.join(pkgDir, "index.js"), `export * from ${JSON.stringify(rootIndexUrl)};\nexport { default } from ${JSON.stringify(rootIndexUrl)};\n`);
+      await fsp.writeFile(path.join(pkgDir, "core", "model.js"), `export * from ${JSON.stringify(rootModelUrl)};\nexport { default } from ${JSON.stringify(rootModelUrl)};\n`);
+    }
 
     const adminRes = await setupAdmin({
       cwd: appDir,
@@ -387,12 +402,14 @@ test("CLIs: setupAdmin (with logs/cache & no CSV), makeAuth (JS/TS + better-auth
     assert.equal(authRes.proxyExt, "ts");
     assert.ok(fs.existsSync(path.join(appDir, "src/proxy.ts")));
     assert.ok(fs.existsSync(path.join(appDir, "src/lib/better-auth-bridge.js")));
-    assert.ok(fs.existsSync(path.join(appDir, "src/app/login/page.jsx")));
-    assert.ok(fs.existsSync(path.join(appDir, "src/app/register/page.jsx")));
-    assert.ok(fs.existsSync(path.join(appDir, "src/app/forgot-password/page.jsx")));
-    assert.ok(fs.existsSync(path.join(appDir, "src/app/reset-password/page.jsx")));
+    assert.ok(fs.existsSync(path.join(appDir, "src/app/auth/layout.jsx")));
+    assert.ok(fs.existsSync(path.join(appDir, "src/app/auth/login/page.jsx")));
+    assert.ok(fs.existsSync(path.join(appDir, "src/app/auth/register/page.jsx")));
+    assert.ok(fs.existsSync(path.join(appDir, "src/app/auth/forgot-password/page.jsx")));
+    assert.ok(fs.existsSync(path.join(appDir, "src/app/auth/reset-password/page.jsx")));
+    assert.ok(fs.existsSync(path.join(appDir, "src/app/dashboard/layout.jsx")));
     assert.ok(fs.existsSync(path.join(appDir, "src/app/dashboard/page.jsx")));
-    assert.ok(fs.existsSync(path.join(appDir, "src/app/profile/page.jsx")));
+    assert.ok(fs.existsSync(path.join(appDir, "src/app/dashboard/profile/page.jsx")));
 
     // 3. makeCrud for a Product model
     await fsp.writeFile(

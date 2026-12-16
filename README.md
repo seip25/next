@@ -21,10 +21,10 @@ npm install @seip/nextjs
 | [`Validator`](#-validación) | Validación declarativa con i18n, `trim`, `coerce`, anti mass-assignment y XSS | `@seip/nextjs/validate` |
 | [`Upload`](#-subida-de-archivos) | Subida segura, magic bytes, `delete()`, ETag `304` y `Range` `206` | `@seip/nextjs/upload` |
 | [`TableQuery`](#-tablequery-listados-con-búsqueda-filtros-y-orden) | Búsqueda, filtros, orden y paginación del lado del servidor sin SQL injection | `@seip/nextjs/table` |
-| [UI (`make:ui`)](#-ui-componentes-con-tailwind-v4) | Componentes Tailwind v4 copiados a `src/ui`: DataTable, Toast, Modal, Combobox, CommandPalette… | CLI |
+| [UI (`make:ui`)](#-ui-componentes-con-bootstrap-5--seipbootstrap-material) | Componentes Bootstrap 5.3 + `@seip/bootstrap-material` copiados a `src/ui`: DataTable, Toast, Modal, Combobox, CommandPalette… | CLI |
 | [`Metrics`](#-métricas-del-servidor) | Telemetría real de CPU, RAM, disco, proceso Node y latencia de BD | `@seip/nextjs/metrics` |
-| [Panel Admin (`admin`)](#-panel-de-administración-cli--roles--datatable) | Panel listo para usar con 2FA, roles, métricas, caché y visor de logs (`/admin/logs`) | `@seip/nextjs/admin` + CLI |
-| [Auth Templates (`make:auth`)](#-auth-templates-better-auth-y-mailer-en-desarrollo) | Páginas completas (login, register, reset, dashboard, profile 2FA), `proxy.js/ts` y puente `better-auth` | CLI |
+| [Panel Admin (`admin`)](#-panel-de-administración-cli--roles--datatable) | Panel listo para usar con 2FA, roles, métricas, caché (purga total/por tag), visor de logs (`/admin/logs`) y modelos/fuentes solo lectura | `@seip/nextjs/admin` + CLI |
+| [Auth Templates (`make:auth`)](#-auth-templates-better-auth-y-mailer-en-desarrollo) | Páginas Material en `/auth/*` + `/dashboard/*` (login, register, reset, profile 2FA), `proxy.js/ts` y puente `better-auth` | CLI |
 | [`Cache`](#-caché-con-prefijo-redis-y-use-cache) | Tags y claves con prefijo (`CACHE_PREFIX`/`APP_NAME`), `use cache`, memoria LRU y cliente Redis nativo (`REDIS_URL`) | `@seip/nextjs/cache` |
 | [`Logger`](#-logger-estructurado-y-visor-en-admin) | Logs por carpeta diaria (`logs/YYYY-MM-DD/*.log`), redacción de secretos y registro automático de errores 500 | `@seip/nextjs/logger` |
 | [`Security`](#-seguridad-headers-y-csp) | Headers OWASP, CSP nonce y verificación CSRF `Origin` para Next.js | `@seip/nextjs/security` |
@@ -42,8 +42,9 @@ npm install @seip/nextjs
 | [`Seo`](#-seo-sitemap-y-robots) | `sitemap.xml` y `robots.txt` que excluyen rutas privadas | `@seip/nextjs/seo` |
 | [`WebSocketManager`](#-websocket) | Servidor WebSocket con salas y auth (worker de PM2) | `@seip/nextjs/ws` |
 | [`Config`](#-config-y-modo-desktop) | Rutas de la app y datos de usuario (VPS / Electron) | `@seip/nextjs/config` |
-| [Deploy VPS](#-despliegue-en-vps-pm2--nginx) | `ecosystem.config.cjs` y config de Nginx + Certbot | CLI |
-| [Desktop](#-aplicación-de-escritorio-electron) | Instaladores para Windows, macOS y Linux | CLI |
+| [Init (`init`)](#-cli) | Inicializa un proyecto Next.js con `.env`, `JWT_SECRET`, `standalone`, Bootstrap Material y estructura base | CLI |
+| [Deploy VPS (`deploy`)](#-despliegue-en-vps-pm2--nginx) | Empaqueta `deploy/<version>/` (`ecosystem.config.cjs`, `nginx.conf`, `.tar.gz`) y despliega por SSH/SCP a `/var/www/<app>` | CLI |
+| [Desktop (`make:desktop` / `desktop:sync`)](#-aplicación-de-escritorio-electron) | Carpeta `desktop/` separada con rutas `shared`/`webOnly`/`desktopOnly`, enlaces (`links`), `preload.js` e instaladores | CLI |
 
 ---
 
@@ -68,7 +69,7 @@ npm install @seip/nextjs
 - [Validación](#-validación)
 - [Subida de archivos](#-subida-de-archivos)
 - [TableQuery](#-tablequery-listados-con-búsqueda-filtros-y-orden)
-- [UI: componentes con Tailwind v4](#-ui-componentes-con-tailwind-v4)
+- [UI: componentes con Bootstrap 5 + @seip/bootstrap-material](#-ui-componentes-con-bootstrap-5--seipbootstrap-material)
 - [Métricas del servidor](#-métricas-del-servidor)
 - [Panel de Administración](#-panel-de-administración-cli--roles--datatable)
 - [Generador de CRUD (make:crud)](#-generador-de-crud-makecrud)
@@ -88,6 +89,7 @@ npm install @seip/nextjs
 - [Despliegue en VPS](#-despliegue-en-vps-pm2--nginx)
 - [Aplicación de escritorio](#-aplicación-de-escritorio-electron)
 - [Next.js 16: compatibilidad y solución de problemas](#-nextjs-16-compatibilidad-y-solución-de-problemas)
+- [Novedades 0.3.0](#-novedades-030)
 - [Novedades 0.2.0](#-novedades-020)
 - [Novedades 0.1.0](#-novedades-010)
 - [Novedades 0.0.6](#-novedades-006)
@@ -103,7 +105,7 @@ npm install @seip/nextjs
 | Node.js | **22.13+** (recomendado 22 LTS o 24) | `node:sqlite` nativo sin flags. Con Node < 22.13 instala `better-sqlite3`. |
 | Next.js | **16.x** (probado con 16.4.6, Turbopack) | También funciona con 15.x. Usa la versión parcheada más reciente. |
 | React | 19 | La que trae Next 16. |
-| Tailwind CSS | **v4** | Solo si usas los componentes de `make:ui`. |
+| Bootstrap + Material | **Bootstrap 5.3 + `@seip/bootstrap-material`** | Solo si usas los componentes de `make:ui` / templates (`auth`, `admin`, `crud`). |
 | Electron | **35+** (el scaffold usa 45) | Solo para desktop. Necesario para tener `node:sqlite`. |
 
 > Mantén Next.js actualizado dentro de la línea 16.x: las versiones nuevas incluyen parches de
@@ -121,12 +123,20 @@ npm install @seip/nextjs
 Dependencias **opcionales** (son `peerDependencies` opcionales: instala solo lo que uses):
 
 ```bash
+npm install bootstrap @seip/bootstrap-material   # Estilos UI Material Design sobre Bootstrap 5.3
 npm install pg               # PostgreSQL
 npm install mysql2           # MySQL / MariaDB
 npm install better-sqlite3   # SQLite en Node < 22.13 (en Node 22.13+ se usa node:sqlite nativo)
 npm install ws               # Servidor WebSocket
 npm install multer           # Solo para Upload.disk() / Upload.storage() (Express)
 npm install bcrypt           # Solo para verificar hashes bcrypt existentes
+```
+
+Para inicializar un proyecto Next.js nuevo en un solo paso:
+
+```bash
+npx seip init                           # .env + JWT_SECRET, next.config standalone, globals.css y UI Kit
+npx seip init --auth --admin --agents   # Incluye Auth, Panel Admin y AGENTS.md + CLAUDE.md + .agents/skills/
 ```
 
 Lo que **no** necesita nada extra: SQLite (Node 22.13+), hash `scrypt`, Auth, RateLimit,
@@ -992,11 +1002,9 @@ el selector de "Filas" cambia `?limit=`; mantén sus opciones (`pageSizeOptions`
 
 ---
 
-## 🎨 UI: componentes con Tailwind v4
+## 🎨 UI: componentes con Bootstrap 5 + `@seip/bootstrap-material`
 
-Suite de componentes que se **copian a tu proyecto** (estilo shadcn): los archivos son tuyos y los
-editas como quieras. Sin dependencias: React 19 + Tailwind CSS v4. Accesibles (teclado, ARIA,
-`<dialog>` nativo), responsive y con modo oscuro.
+Suite de componentes Material Design que se **copian a tu proyecto** (editables libremente): React 19 + **Bootstrap 5.3** + [`@seip/bootstrap-material`](https://github.com/seip25/bootstrap-material) (sin Tailwind CSS). Accesibles (teclado, ARIA, `<dialog>` nativo), responsive y con modo claro/oscuro vía `data-bs-theme` y `window.MDL`.
 
 ```bash
 npx seip make:ui                        # todos los componentes en src/ui (o ui/ si no hay src/)
@@ -1008,19 +1016,20 @@ npx seip make:ui button --force         # reemplaza archivos existentes (si no, 
 
 El comando:
 1. Copia los componentes + `theme.css` + `utils.js` y genera `index.js` para importar todo junto.
-2. Agrega `@import "../ui/theme.css";` a tu `globals.css` (detrás de `@import "tailwindcss";`).
-3. Crea `postcss.config.mjs` con `@tailwindcss/postcss` si no existe, y avisa si falta Tailwind v4.
+2. Agrega `@import "bootstrap/dist/css/bootstrap.min.css";`, `@import "@seip/bootstrap-material/css/min";` y `@import "../ui/theme.css";` a tu `globals.css`.
+3. Avisa si falta instalar `bootstrap` o `@seip/bootstrap-material`.
 
 ### Puesta en marcha
 
 ```bash
-npm install -D tailwindcss @tailwindcss/postcss   # si no lo tienes (create-next-app ya lo trae)
+npm install bootstrap @seip/bootstrap-material
 npx seip make:ui
 ```
 
 ```css
 /* src/app/globals.css */
-@import "tailwindcss";
+@import "bootstrap/dist/css/bootstrap.min.css";
+@import "@seip/bootstrap-material/css/min";
 @import "../ui/theme.css";
 ```
 
@@ -1028,12 +1037,16 @@ npx seip make:ui
 // src/app/layout.js
 import "./globals.css";
 import { UIProvider } from "@/ui/provider";
+import { THEME_INIT_SCRIPT } from "@/ui/theme-toggle";
 
 export default function RootLayout({ children }) {
   return (
-    <html lang="es">
+    <html lang="es" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+      </head>
       <body>
-        <UIProvider>{children}</UIProvider> {/* toasts, snackbar y confirm */}
+        <UIProvider>{children}</UIProvider> {/* toasts, snackbar, confirm y ripple MDL */}
       </body>
     </html>
   );
@@ -1044,6 +1057,8 @@ export default function RootLayout({ children }) {
 import { Button, Input, DataTable } from "@/ui";      // barrel
 import { Button } from "@/ui/button";                 // o archivo por archivo
 ```
+
+> **Estilo Material Design Lite incluido**: `<Input material />` activa textfields subrayados con etiqueta flotante (`.mdl-textfield`), `variant="link"` / `"link-accent"` renderizan botones flat en mayúsculas acentuados (`btn-flat-primary` / `btn-flat-accent`), `ConfirmProvider` usa acciones flat `CANCELAR` / `ACEPTAR`, y `.seip-appbar-accent` añade la línea inferior rosa (`--mdl-accent`) en headers `.mdl-appbar`.
 
 El alias `@/*` viene en `create-next-app`. Si no lo tienes, usa rutas relativas o agrega en
 `jsconfig.json`/`tsconfig.json`: `{ "compilerOptions": { "paths": { "@/*": ["./src/*"] } } }`.
@@ -1569,10 +1584,10 @@ export default async function AdminPage({ searchParams }) {
     Order.count({ status: "pending" }),
   ]);
   return (
-    <main className="mx-auto max-w-6xl space-y-6 p-4 sm:p-8">
-      <div className="grid gap-4 sm:grid-cols-3">
-        <StatCard label="Pedidos" value={orders.total} />
-        <StatCard label="Pendientes" value={pending} trend={pending > 10 ? "down" : undefined} delta={pending > 10 ? "Revisar" : undefined} />
+    <main className="container py-4 d-flex flex-column gap-4" style={{ maxWidth: "72rem" }}>
+      <div className="row g-3">
+        <div className="col-12 col-sm-4"><StatCard label="Pedidos" value={orders.total} /></div>
+        <div className="col-12 col-sm-4"><StatCard label="Pendientes" value={pending} trend={pending > 10 ? "down" : undefined} delta={pending > 10 ? "Revisar" : undefined} /></div>
       </div>
       <Card>
         <CardHeader title="Pedidos" description="Busca por cliente o email" />
@@ -1628,10 +1643,10 @@ npx seip admin --force                                                          
 Qué incluye el scaffold:
 - **Modelo separado `Admin` (`admins`)** en `src/models/admin.js` (o `models/admin.js`): `email`, `password` (`hash: true, hidden: true`), `role`, `otp_secret`, `otp_enabled`, `otp_recovery_codes`, `otp_last_step`, `last_login_at`.
 - **Auth por roles (`superadmin`, `admin`, `viewer`)** y **login en 2 pasos** (contraseña → TOTP 6 dígitos anti-replay o código de recuperación).
-- **Dashboard de métricas** en `/admin`: tarjetas `StatCard` + barras de uso de CPU, RAM, disco, proceso y latencia de BD. Por defecto hace polling a `/api/admin/metrics` (Node) cada 5s y cambia automáticamente a SSE en tiempo real si habilitas `/api/admin/metrics/stream` en Go.
-- **Visor de modelos solo lectura** en `/admin/models/[slug]` con `<DataTable mode="url">` (búsqueda, filtros, orden y paginación en URL; sin exportación CSV).
+- **Dashboard de métricas y caché** en `/admin`: tarjetas `StatCard` + barras de uso de CPU, RAM, disco, proceso, latencia de BD y **purga de caché total o por tag** (`POST /api/admin/cache`). Por defecto hace polling a `/api/admin/metrics` (Node) cada 5s y cambia automáticamente a SSE en tiempo real si habilitas `/api/admin/metrics/stream` en Go.
+- **Visor de modelos y fuentes custom solo lectura** en `/admin/models/[slug]` con `<DataTable mode="url">` responsive (búsqueda, filtros, orden y paginación en URL; sin exportación CSV).
 
-Para sumar tus propios modelos al menú lateral, edita `admin.config.js`:
+Para sumar modelos o vistas/fuentes custom de solo lectura al menú lateral, edita `admin.config.js`:
 
 ```javascript
 import { AdminKit } from "@seip/nextjs/admin";
@@ -1646,6 +1661,8 @@ export const adminRegistry = AdminKit.registerModels([
   Admin,
   User,
   { model: Order, label: "Pedidos", exclude: ["internal_notes"] },
+  // También acepta fuentes custom solo lectura:
+  // { slug: "auditoria", label: "Auditoría", columns: [{ key: "id" }, { key: "action", header: "Acción" }], query: async (q) => ({ data: [], total: 0 }) },
 ]);
 ```
 
@@ -1975,11 +1992,12 @@ npx seip make:auth
 npx seip make:auth --better-auth
 ```
 
-Crea (auto-detectando `src/` o raíz, JS o TypeScript):
+Crea (auto-detectando `src/` o raíz, JS o TypeScript, con diseño Material Bootstrap):
 - Modelo `models/user.js` (con campos 2FA TOTP y tokens de recuperación) y tabla `users`.
 - `actions/auth.js` (`register`, `login`, `verifyLoginOtp`, `forgotPassword`, `resetPassword`, `updateProfile`, `changePassword`, `beginTwoFactorSetup`, `confirmTwoFactorSetup`, `disableTwoFactor`, `logout`).
-- Páginas listas en `/login`, `/register`, `/forgot-password`, `/reset-password`, `/dashboard` y `/profile` (incluyendo QR SVG TOTP y códigos de recuperación).
-- `proxy.js` (o `proxy.ts` si existe `tsconfig.json`) configurado con `Auth.handleProxy`.
+- Layouts dedicados con `robots: { index: false, follow: false }` en `/auth/layout.jsx` y `/dashboard/layout.jsx` (AppBar con línea de acento pink `--mdl-accent`).
+- Páginas listas en `/auth/login`, `/auth/register`, `/auth/forgot-password`, `/auth/reset-password`, `/dashboard` y `/dashboard/profile` (incluyendo QR SVG TOTP y códigos de recuperación).
+- `proxy.js` (o `proxy.ts` si existe `tsconfig.json`) protegiendo `/dashboard/:path*` y `/admin/:path*` con `Auth.handleProxy`.
 
 **Mailer en desarrollo:** Si no tienes configurado `SMTP_HOST` ni `RESEND_API_KEY` (fuera de `NODE_ENV=test`), `new Mailer()` usa automáticamente el transporte `"console"` e imprime en la terminal el destinatario, asunto y enlace de recuperación / código OTP.
 
@@ -2138,6 +2156,8 @@ import { Config } from "@seip/nextjs/config";
 Config.appDir();       // raíz de la app (APP_DIR o cwd)
 Config.userDataDir();  // carpeta escribible: cwd en VPS, userData en Electron
 Config.isDesktop();    // true en Electron / DESKTOP_MODE=true
+Config.isWeb();        // true en entorno web / servidor
+Config.target();       // "desktop" | "web"
 Config.props();        // { debug, desktop, title, appUrl, port, ... }
 ```
 
@@ -2152,6 +2172,9 @@ se copia la plantilla empaquetada.
 `npx seip <comando>` (también `npx seip-next` o `npx @seip/nextjs`).
 
 ```bash
+# Inicialización rápida de proyecto Next.js
+npx seip init [--auth] [--admin] [--seo] [--desktop] [--agents] [--no-ui] [--force]
+
 # Modelos, CRUD y migraciones
 npx seip make:model User [--dir=src/models]
 npx seip make:crud Product [--auth] [--route=products] [--force]
@@ -2175,25 +2198,42 @@ npx seip admin --user "admin@example.com" --reset-2fa
 npx seip doctor [--json]
 npx seip make:go [init | sse <ruta> | model <Modelo>]
 
-# UI
+# UI (Bootstrap 5.3 + @seip/bootstrap-material)
 npx seip make:ui [componentes...] [--list] [--dir=src/ui] [--force]
 
 # SEO y WebSocket
 npx seip make:seo
 npx seip ws:start 3001 --auth
 
-# VPS
+# Deploy VPS (empaquetado versionado + SSH/SCP + PM2 + Nginx + Certbot)
+npx seip deploy [--version=0.0.1] [--pack-only] [--upload] [--host=1.2.3.4] [--user=root]
 npx seip make:ecosystem [--start]
 npx seip nginx:conf midominio.com 3000 /var/www/proyecto
 npx seip nginx:conf midominio.com --ssl [--www | --no-www] [--with-ws]
 
-# Desktop
-npx seip make:desktop
+# Desktop (Electron separado con rutas shared/web/desktop y enlaces)
+npx seip make:desktop [--force]
+npx seip desktop:sync
 ```
 
 ---
 
-## 🚀 Despliegue en VPS (PM2 + Nginx)
+## 🚀 Despliegue en VPS (Deploy CLI + SSH/SCP + PM2 + Nginx)
+
+### Despliegue guiado desde Windows / macOS / Linux (`npx seip deploy`)
+
+```bash
+npx seip deploy                 # interactivo: empaqueta deploy/<version>/ y sube por SCP/SSH
+npx seip deploy --pack-only     # solo genera deploy/<version>/ y .tar.gz en local
+```
+
+Qué hace `npx seip deploy`:
+1. Crea `deploy/<version>/` (ej. `deploy/0.0.1/`) con el build `standalone` o `standard`, `public/`, `ecosystem.config.cjs`, `nginx.conf` (apuntando a `/var/www/<app>/public`), `deploy-manifest.json` y `deploy/<app>-<version>.tar.gz`.
+2. Pregunta usuario SSH, IP, puerto, llave opcional (o contraseña nativa de OpenSSH), carpeta destino (por defecto `/var/www/<app>`), si configurar **Nginx** y si ejecutar **Certbot**.
+3. En la VPS preserva `.env`, `database/`, `logs/` y `public/uploads/` al extraer la nueva versión, verifica/instala PM2, ejecuta `npm install --omit=dev` si no es standalone y corre `pm2 startOrReload ecosystem.config.cjs --update-env && pm2 save`.
+4. Si `/etc/nginx/sites-available/<domain>` ya existe, ofrece **mantenerlo**, **actualizarlo** (con respaldo `.bak` y rollback automático si `nginx -t` falla) o **editarlo** antes de recargar Nginx.
+
+### Despliegue manual en VPS (PM2 + Nginx)
 
 ```bash
 # En el servidor (Ubuntu/Debian), con Node 22+ y PM2 instalados
@@ -2224,29 +2264,47 @@ Actualizar: `git pull && npm ci && npx seip migrate && npm run build && pm2 relo
 
 ---
 
-## 🖥️ Aplicación de escritorio (Electron)
+## 🖥️ Aplicación de escritorio (Electron escalable con rutas `shared`/`web`/`desktop`)
 
-La app de escritorio ejecuta el servidor standalone de Next.js dentro de Electron y abre una
-ventana apuntando a él. Toda tu app (Server Actions, Auth, SQLite) funciona igual que en la web.
+La app de escritorio vive en `desktop/` como un proyecto Next.js standalone propio que **re-exporta las páginas y servicios compartidos de `src/` sin duplicar código**, separando limpiamente rutas `webOnly` de rutas `desktopOnly`.
 
-1. `next.config.mjs`:
-   ```javascript
-   export default { output: "standalone" };
+1. Genera el scaffold: `npx seip make:desktop` (crea `desktop/seip.desktop.json`, `desktop/next.config.mjs`, `desktop/main/preload.js`, `desktop/main/background.js` y `desktop/scripts/sync-routes.js`).
+2. Configura rutas exclusivas y enlaces directos en `desktop/seip.desktop.json`:
+   ```json
+   {
+     "appDir": "src/app",
+     "desktopAppDir": "app",
+     "webOnly": ["(web)", "/pricing", "/blog"],
+     "desktopOnly": ["(desktop)", "/desktop"],
+     "links": {
+       "/": "/dashboard",
+       "/desktop/profile": "/dashboard/profile"
+     }
+   }
    ```
-2. Genera el scaffold: `npx seip make:desktop` (crea `desktop/`).
-3. Genera la plantilla de BD y compila la web: `npx seip migrate && npm run build`.
-   `database/app.db` se empaqueta como plantilla y se copia a la carpeta de datos del usuario
-   (`app.getPath("userData")`) en el primer arranque.
-4. Construye el instalador:
+3. Sincroniza enlaces cuando agregues rutas nuevas: `npx seip desktop:sync` (respeta cualquier archivo `desktop-only` que escribas manualmente en `desktop/app/`).
+4. En `proxy.js` también puedes bloquear rutas por entorno con `desktopOnlyRoutes` / `webOnlyRoutes`:
+   ```javascript
+   Auth.handleProxy(request, {
+     desktopOnlyRoutes: ["/desktop/*"],
+     webOnlyRoutes: ["/pricing", "/blog/*"],
+     desktopFallback: "/dashboard",
+   });
+   ```
+5. Compila e instala:
    ```bash
+   npx seip migrate
    cd desktop
    npm install
+   npm run build:next       # sincroniza rutas y compila el standalone separado de desktop
    npm run build:win        # Windows Setup (.exe, NSIS)
    npm run build:portable   # Windows Portable (.exe autónomo)
    npm run build:mac        # macOS (.zip)
    npm run build:linux      # Linux (AppImage / tar.gz)
    npm run build:all        # todas las plataformas
    ```
+
+Además, `desktop/main/preload.js` expone el bridge seguro `window.seipDesktop` (`getAppVersion`, `getUserDataPath`, `openExternal`, `selectFile`) manteniendo `contextIsolation: true` y `sandbox: true`.
 
 Desarrollo:
 
@@ -2292,7 +2350,7 @@ documentación de electron-builder.
 | `revalidateTag` con un argumento está deprecado | Next 16 pide perfil | Usa `revalidateTag(tag, "max")` en tu código; `Model` ya lo hace. |
 | `[AUTH ERROR] JWT_SECRET is not configured` | Falta la variable | Defínela (32+ caracteres en producción). |
 | `useConfirm() requires <ConfirmProvider>` | Falta el provider | Envuelve el layout con `<UIProvider>`. |
-| Los componentes UI se ven sin estilos | `theme.css` no importado o Tailwind v3 | `@import "tailwindcss"; @import "../ui/theme.css";` y Tailwind v4. |
+| Los componentes UI se ven sin estilos | Faltan `bootstrap` / `@seip/bootstrap-material` o `theme.css` | Instala `npm install bootstrap @seip/bootstrap-material` e importa los CSS en `globals.css`. |
 
 Notas para Next 16:
 - `proxy.js` reemplaza a `middleware.js` y corre en Node.js: `Auth.handleProxy` y `RateLimit`
@@ -2301,6 +2359,18 @@ Notas para Next 16:
   `TableQuery.parse`.
 - `revalidateTag(tag, "max")` se usa internamente (perfil requerido en Next 16).
 - Turbopack es el bundler por defecto en `dev` y `build`: el paquete compila sin configuración.
+
+---
+
+## 🆕 Novedades 0.3.0
+
+**Nuevo y mejoras**
+- **Bootstrap 5.3 + `@seip/bootstrap-material` por defecto (sin Tailwind)**: todos los componentes en `ui/`, templates (`auth`, `admin`, `crud`), `make:ui` y `doctor` usan Bootstrap Material con tarjetas con footer (`ABRIR`), modales flat (`CANCELAR`/`ACEPTAR`), textfields flotantes (`<Input material />`), línea de acento pink en AppBar (`.seip-appbar-accent`) y tema oscuro `data-bs-theme`.
+- **`npx seip init`**: inicialización completa de proyectos Next.js (`.env` con `JWT_SECRET` criptográfico, `next.config.mjs` `standalone`, `globals.css`, carpetas base, UI Kit y scaffolds opcionales).
+- **Auth estructurado en `/auth/*` + `/dashboard/*`**: layouts con `robots: noindex`, login/register MDL elevados con acceso directo a Crear cuenta y protección simplificada en `proxy.js`.
+- **Admin mejorado**: purga de caché por tag desde la UI y soporte de fuentes custom de solo lectura en `AdminKit.registerModels()`.
+- **`npx seip deploy`**: empaquetado versionado `deploy/<version>/` + `.tar.gz` y despliegue interactivo SSH/SCP desde Windows a `/var/www/<app>` con preservación de `.env`/`database/`/`public/uploads/`, PM2, manejo de Nginx existente (`keep`/`update`/`edit`) y Certbot.
+- **Desktop Mode escalable**: `Config.isWeb()`, `Config.target()`, guards `desktopOnlyRoutes`/`webOnlyRoutes` en `Auth.handleProxy()`, `desktop/seip.desktop.json` con `links` declarativos, `npx seip desktop:sync` y `desktop/main/preload.js`.
 
 ---
 

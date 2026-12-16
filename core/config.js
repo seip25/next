@@ -65,6 +65,22 @@ class Config {
   }
 
   /**
+   * Checks whether the application is running in standard Web / Server mode.
+   * @returns {boolean}
+   */
+  static isWeb() {
+    return !this.isDesktop();
+  }
+
+  /**
+   * Returns current runtime target: "desktop" | "web".
+   * @returns {"desktop"|"web"}
+   */
+  static target() {
+    return this.isDesktop() ? "desktop" : "web";
+  }
+
+  /**
    * Sets a custom writable directory for databases, logs, and uploads
    * (e.g. Electron app.getPath("userData")).
    * @param {string} dirPath
