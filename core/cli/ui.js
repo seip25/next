@@ -90,6 +90,19 @@ function readJson(file) {
   }
 }
 
+/**
+ * True for the untouched globals.css that create-next-app generates (with or without Tailwind).
+ * Its body/background rules follow the OS color scheme and override Bootstrap Material's theme
+ * (black page in light mode, Arial font, links without color), so it is replaced instead of extended.
+ */
+export function isCreateNextAppGlobals(css) {
+  return (
+    /--background:\s*#ffffff/i.test(css) &&
+    /--foreground:\s*#171717/i.test(css) &&
+    /background:\s*var\(--background\)/.test(css)
+  );
+}
+
 function findGlobalCss(cwd) {
   const candidates = ["src/app/globals.css", "app/globals.css", "src/styles/globals.css", "styles/globals.css"];
   return candidates.map((c) => path.join(cwd, c)).find((f) => fs.existsSync(f)) || null;
@@ -162,6 +175,7 @@ export function makeUi(names = [], options = {}) {
 
   // Import Bootstrap + @seip/bootstrap-material + theme.css in the global stylesheet
   const globalCss = findGlobalCss(cwd);
+  let globalCssStatus = globalCss ? "ok" : "missing";
   const bsImport = '@import "bootstrap/dist/css/bootstrap.min.css";';
   const mdlImport = '@import "@seip/bootstrap-material/css/min";';
 
@@ -172,6 +186,14 @@ export function makeUi(names = [], options = {}) {
     const themeImport = `@import "${themeRel}";`;
 
     let changed = false;
+    if (isCreateNextAppGlobals(css)) {
+      const bak = `${globalCss}.bak`;
+      if (!fs.existsSync(bak)) fs.writeFileSync(bak, css, "utf8");
+      css = "";
+      changed = true;
+      globalCssStatus = "reset";
+      log(colors.gray(`  ${path.relative(cwd, globalCss).split(path.sep).join("/")}: reemplazado el CSS de ejemplo de create-next-app (respaldo en .bak)`));
+    }
     // Remove legacy Tailwind import if present
     if (/@import\s+["']tailwindcss["'];?/.test(css)) {
       css = css.replace(/@import\s+["']tailwindcss["'];?\r?\n?/g, "");
@@ -189,6 +211,7 @@ export function makeUi(names = [], options = {}) {
     }
 
     if (changed) {
+      if (globalCssStatus !== "reset") globalCssStatus = "patched";
       fs.writeFileSync(globalCss, css, "utf8");
       log(colors.gray(`  ${path.relative(cwd, globalCss).split(path.sep).join("/")}: configurado Bootstrap 5.3 + @seip/bootstrap-material + theme.css`));
     }
@@ -210,7 +233,13 @@ export function makeUi(names = [], options = {}) {
   log(colors.white('  2. Importa: import { Button, Input, DataTable } from "@/ui";'));
   log(colors.white("  3. Personaliza colores en theme.css (--mdl-primary, --mdl-accent, ...).\n"));
 
-  return { dir: targetDir, copied, skipped };
+  return {
+    dir: targetDir,
+    copied,
+    skipped,
+    globalCss: globalCss ? path.relative(cwd, globalCss).split(path.sep).join("/") : null,
+    globalCssStatus,
+  };
 }
 
 export default makeUi;

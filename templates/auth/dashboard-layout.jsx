@@ -6,6 +6,7 @@ import { Button, ThemeToggle } from "{{UI_IMPORT}}";
 import { logoutAction } from "{{AUTH_ACTIONS_IMPORT}}";
 
 const AUTH_COOKIE_KEY = "auth";
+const AUTH_SCOPE = "user";
 
 export const metadata = {
   title: "Panel",
@@ -26,6 +27,7 @@ async function DashboardLayoutContent({ children }) {
   const cookieStore = await cookies();
   const sessionUser = await Auth.requireAuth(cookieStore, {
     cookieKey: AUTH_COOKIE_KEY,
+    scope: AUTH_SCOPE,
     redirectTo: "/auth/login",
   });
 

@@ -131,6 +131,48 @@ function createAdminCliModel(dbInstance) {
  * @param {boolean} [options.scaffold=true] - false (`--user-only`): only create/update the admin user,
  *   without copying /admin templates or UI (e.g. on the VPS, where only the built app exists).
  */
+/**
+ * Keeps proxy.js in sync with the admin session declared in admin.config.js (cookie + scope).
+ * Returns { status: "ok" | "patched" | "mismatch" | "unprotected" | "missing", file, cookieKey, scope }.
+ * Only the standard `make:auth` proxy template is patched automatically; custom proxies get a warning.
+ */
+export function ensureAdminProxy(cwd, appDir) {
+  const configPath = path.join(appDir, "admin", "admin.config.js");
+  const config = fs.existsSync(configPath) ? fs.readFileSync(configPath, "utf8") : "";
+  const cookieKey = config.match(/ADMIN_COOKIE_KEY\s*=\s*["']([^"']+)["']/)?.[1] || "admin_auth";
+  const scope = config ? config.match(/ADMIN_SCOPE\s*=\s*["']([^"']+)["']/)?.[1] || null : "admin";
+
+  const baseRoot = path.dirname(appDir);
+  const proxyPath = ["proxy.ts", "proxy.js"].map((f) => path.join(baseRoot, f)).find((p) => fs.existsSync(p));
+  if (!proxyPath) return { status: "missing", file: null, cookieKey, scope };
+  const file = path.relative(cwd, proxyPath).split(path.sep).join("/");
+  const content = fs.readFileSync(proxyPath, "utf8");
+  if (!/["'`]\/admin/.test(content)) return { status: "unprotected", file, cookieKey, scope };
+
+  const adminBlockRe =
+    /(redirectToForbidden:\s*["']\/admin\/login["'],\s*\r?\n)(\s*)cookieKey:\s*["']([^"']+)["'],(\s*\r?\n\s*scope:\s*["'][^"']*["'],)?/;
+  const sessionRe = /const ADMIN_SESSION = \{ cookieKey: ["']([^"']+)["'](?:, scope: ["']([^"']+)["'])? \};/;
+  const declared = content.match(sessionRe);
+  if (declared) {
+    if (declared[1] === cookieKey && (declared[2] || null) === scope) return { status: "ok", file, cookieKey, scope };
+    const scopePart = scope ? `, scope: "${scope}"` : "";
+    fs.writeFileSync(proxyPath, content.replace(sessionRe, `const ADMIN_SESSION = { cookieKey: "${cookieKey}"${scopePart} };`), "utf8");
+    return { status: "patched", file, cookieKey, scope };
+  }
+  const block = content.match(adminBlockRe);
+  if (block) {
+    const hasScope = Boolean(block[4]);
+    const currentScope = hasScope ? block[4].match(/["']([^"']*)["']/)[1] : null;
+    if (block[3] === cookieKey && currentScope === scope) return { status: "ok", file, cookieKey, scope };
+    const eol = block[1].endsWith("\r\n") ? "\r\n" : "\n";
+    const scopeLine = scope ? `${eol}${block[2]}scope: "${scope}",` : "";
+    const patched = content.replace(adminBlockRe, `$1$2cookieKey: "${cookieKey}",${scopeLine}`);
+    fs.writeFileSync(proxyPath, patched, "utf8");
+    return { status: "patched", file, cookieKey, scope };
+  }
+  return content.includes(cookieKey) ? { status: "ok", file, cookieKey, scope } : { status: "mismatch", file, cookieKey, scope };
+}
+
 export async function setupAdmin(options = {}) {
   const cwd = path.resolve(options.cwd || process.cwd());
   const log = options.silent ? () => {} : console.log;
@@ -207,6 +249,7 @@ export async function setupAdmin(options = {}) {
   if (skipped.length > 0) log(colors.yellow(`  Ya existían (sin cambios, usa --force): ${skipped.length} archivos`));
   if (backedUp.length > 0) log(colors.gray(`  Respaldos (.bak): ${backedUp.join(", ")}`));
   if (ui.copied.length > 0) log(colors.gray(`  Componentes UI copiados: ${ui.copied.join(", ")}`));
+  if (ui.globalCssStatus === "reset") log(colors.gray(`  ${ui.globalCss}: CSS de ejemplo de create-next-app reemplazado por Bootstrap Material (respaldo .bak)`));
 
   const dbInstance = options.db || database;
   const AdminModel = createAdminCliModel(dbInstance);
@@ -303,9 +346,31 @@ export async function setupAdmin(options = {}) {
     log(colors.white('  npx seip admin --user "admin@example.com" --password "tu-clave-segura"\n'));
   }
 
-  log(colors.bold("\nProtege /admin en tu proxy.js (Next.js 16):"));
-  log(
-    colors.gray(`
+  // --user-only (VPS) has no sources to check: only the admin user is created there.
+  const proxy = scaffold ? ensureAdminProxy(cwd, appDir) : { status: "skipped", file: null };
+  if (proxy.cookieKey === "auth") {
+    log(
+      colors.yellow(
+        '\n[WARN] admin.config.js usa la cookie "auth", la misma que /dashboard: una sesión de admin se trataría como la del usuario con el mismo id. Actualiza con `npx seip admin --force` (cookie "admin_auth" + scope "admin").'
+      )
+    );
+  }
+  if (proxy.status === "skipped") {
+    // nothing to report
+  } else if (proxy.status === "patched") {
+    log(colors.green(`  [OK] ${proxy.file}: /admin usa ahora su propia sesión (cookie "${proxy.cookieKey}", scope "admin").`));
+  } else if (proxy.status === "mismatch") {
+    log(
+      colors.yellow(
+        `\n[WARN] ${proxy.file} protege /admin con otra cookie. Usa cookieKey: "${proxy.cookieKey}"${
+          proxy.scope ? `, scope: "${proxy.scope}"` : ""
+        } (igual que admin.config.js) o el login de /admin no funcionará.`
+      )
+    );
+  } else if (proxy.status !== "ok") {
+    log(colors.bold(`\nProtege /admin en tu proxy.js (Next.js 16)${proxy.file ? ` (${proxy.file} aún no lo hace)` : ""}:`));
+    log(
+      colors.gray(`
   import { Auth } from "@seip/nextjs/auth";
   export async function proxy(request) {
     return Auth.handleProxy(request, {
@@ -317,10 +382,12 @@ export async function setupAdmin(options = {}) {
       redirectToLogin: "/admin/login",
       redirectToDashboard: "/admin",
       redirectToForbidden: "/admin/login",
+      cookieKey: "${proxy.cookieKey}",${proxy.scope ? `\n      scope: "${proxy.scope}",` : ""}
     });
   }
 `)
-  );
+    );
+  }
 
   return {
     appDir,
@@ -329,6 +396,7 @@ export async function setupAdmin(options = {}) {
     copied,
     skipped,
     backedUp,
+    proxy,
     ui,
     admin: adminRecord,
     otp: otpResult,

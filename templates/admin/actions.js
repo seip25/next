@@ -7,7 +7,7 @@ import { Hash } from "@seip/nextjs/hash";
 import { Otp } from "@seip/nextjs/otp";
 import { safeAction } from "@seip/nextjs/action";
 import Admin from "{{MODELS_IMPORT}}/admin";
-import { ADMIN_COOKIE_KEY, ADMIN_ROLES } from "./admin.config";
+import { ADMIN_COOKIE_KEY, ADMIN_ROLES, ADMIN_SCOPE } from "./admin.config";
 
 export const adminLoginAction = safeAction(
   {
@@ -50,6 +50,7 @@ export const adminLoginAction = safeAction(
           id: admin.id,
           email: admin.email,
           role: admin.role,
+          scope: ADMIN_SCOPE,
           next: nextPath,
         },
         { expiresIn: "5m" }
@@ -66,7 +67,7 @@ export const adminLoginAction = safeAction(
     const cookieStore = await cookies();
     await Auth.login(
       { id: admin.id, email: admin.email, role: admin.role },
-      { cookieKey: ADMIN_COOKIE_KEY, cookieStore }
+      { cookieKey: ADMIN_COOKIE_KEY, scope: ADMIN_SCOPE, cookieStore }
     );
 
     redirect(nextPath);
@@ -83,7 +84,7 @@ export const adminVerifyOtpAction = safeAction(
   },
   async ({ data }) => {
     const pending = Auth.verifyTwoFactorChallenge(data.challengeToken);
-    if (!pending || !pending.id) {
+    if (!pending || !pending.id || pending.scope !== ADMIN_SCOPE) {
       return {
         success: false,
         error: true,
@@ -141,7 +142,7 @@ export const adminVerifyOtpAction = safeAction(
     const cookieStore = await cookies();
     await Auth.login(
       { id: admin.id, email: admin.email, role: admin.role },
-      { cookieKey: ADMIN_COOKIE_KEY, cookieStore }
+      { cookieKey: ADMIN_COOKIE_KEY, scope: ADMIN_SCOPE, cookieStore }
     );
 
     redirect(Auth.safeRedirect(pending.next, "/admin"));

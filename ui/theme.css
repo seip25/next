@@ -22,6 +22,83 @@
   --seip-radius: var(--bs-border-radius, 2px);
 }
 
+/*
+ * Dark surfaces for Bootstrap utilities (bg-body, bg-body-tertiary, bg-body-secondary...).
+ * @seip/bootstrap-material only sets the hex variables; Bootstrap utilities read the *-rgb ones,
+ * so they stayed light (white boxes with white text). Values match Material's #121212 / #181818 / #272727.
+ */
+[data-bs-theme="dark"] {
+  --bs-body-bg-rgb: 18, 18, 18;
+  --bs-tertiary-bg-rgb: 24, 24, 24;
+  --bs-secondary-bg: #272727;
+  --bs-secondary-bg-rgb: 39, 39, 39;
+}
+
+/*
+ * data-bs-theme="auto" (ThemeToggle "Sistema") with a dark OS: Bootstrap 5.3 has no "auto" mode,
+ * so its own dark tokens never apply. Mirror [data-bs-theme=dark] here (Material already maps
+ * body/text/border/link colors in its own auto block).
+ */
+@media (prefers-color-scheme: dark) {
+  [data-bs-theme="auto"] {
+    color-scheme: dark;
+    --bs-body-color-rgb: 222, 226, 230;
+    --bs-body-bg-rgb: 18, 18, 18;
+    --bs-emphasis-color-rgb: 255, 255, 255;
+    --bs-secondary-color-rgb: 222, 226, 230;
+    --bs-secondary-bg: #272727;
+    --bs-secondary-bg-rgb: 39, 39, 39;
+    --bs-tertiary-color: rgba(222, 226, 230, 0.5);
+    --bs-tertiary-color-rgb: 222, 226, 230;
+    --bs-tertiary-bg-rgb: 24, 24, 24;
+    --bs-primary-text-emphasis: #6ea8fe;
+    --bs-secondary-text-emphasis: #a7acb1;
+    --bs-success-text-emphasis: #75b798;
+    --bs-info-text-emphasis: #6edff6;
+    --bs-warning-text-emphasis: #ffda6a;
+    --bs-danger-text-emphasis: #ea868f;
+    --bs-light-text-emphasis: #f8f9fa;
+    --bs-dark-text-emphasis: #dee2e6;
+    --bs-primary-bg-subtle: #031633;
+    --bs-secondary-bg-subtle: #161719;
+    --bs-success-bg-subtle: #051b11;
+    --bs-info-bg-subtle: #032830;
+    --bs-warning-bg-subtle: #332701;
+    --bs-danger-bg-subtle: #2c0b0e;
+    --bs-light-bg-subtle: #343a40;
+    --bs-dark-bg-subtle: #1a1d20;
+    --bs-primary-border-subtle: #084298;
+    --bs-secondary-border-subtle: #41464b;
+    --bs-success-border-subtle: #0f5132;
+    --bs-info-border-subtle: #087990;
+    --bs-warning-border-subtle: #997404;
+    --bs-danger-border-subtle: #842029;
+    --bs-light-border-subtle: #495057;
+    --bs-dark-border-subtle: #343a40;
+    --bs-heading-color: inherit;
+    --bs-link-color-rgb: 110, 168, 254;
+    --bs-link-hover-color-rgb: 139, 185, 254;
+    --bs-code-color: #e685b5;
+    --bs-highlight-color: #dee2e6;
+    --bs-highlight-bg: #664d03;
+    --bs-border-color-translucent: rgba(255, 255, 255, 0.15);
+    --bs-form-valid-color: #75b798;
+    --bs-form-valid-border-color: #75b798;
+    --bs-form-invalid-color: #ea868f;
+    --bs-form-invalid-border-color: #ea868f;
+    --bs-btn-close-filter: invert(1) grayscale(100%) brightness(200%);
+  }
+  [data-bs-theme="auto"] .form-select {
+    --bs-form-select-bg-img: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3e%3cpath fill='none' stroke='%23dee2e6' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='m2 5 6 6 6-6'/%3e%3c/svg%3e");
+  }
+  [data-bs-theme="auto"] .form-switch .form-check-input:not(:checked):not(:focus) {
+    --bs-form-switch-bg: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 8 8'%3e%3ccircle r='3' fill='rgba%28255, 255, 255, 0.25%29'/%3e%3c/svg%3e");
+  }
+  [data-bs-theme="auto"] .navbar-toggler-icon {
+    --bs-navbar-toggler-icon-bg: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 30'%3e%3cpath stroke='rgba%28255, 255, 255, 0.55%29' stroke-linecap='round' stroke-miterlimit='10' stroke-width='2' d='M4 7h22M4 15h22M4 23h22'/%3e%3c/svg%3e");
+  }
+}
+
 /* Tabular numbers helper */
 .seip-tabular {
   font-variant-numeric: tabular-nums;

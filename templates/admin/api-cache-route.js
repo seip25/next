@@ -1,13 +1,14 @@
 import { apiHandler } from "@seip/nextjs/action";
 import { Cache } from "@seip/nextjs/cache";
 import { Logger } from "@seip/nextjs/logger";
-import { ADMIN_COOKIE_KEY, ADMIN_ROLES } from "../../../admin/admin.config";
+import { ADMIN_COOKIE_KEY, ADMIN_ROLES, ADMIN_SCOPE } from "../../../admin/admin.config";
 
 export const GET = apiHandler(
   {
     auth: true,
     roles: ADMIN_ROLES,
     cookieKey: ADMIN_COOKIE_KEY,
+    scope: ADMIN_SCOPE,
   },
   async () => Cache.stats()
 );
@@ -17,6 +18,7 @@ export const POST = apiHandler(
     auth: true,
     roles: ADMIN_ROLES,
     cookieKey: ADMIN_COOKIE_KEY,
+    scope: ADMIN_SCOPE,
   },
   async ({ data, user }) => {
     const tags = data?.tags || (data?.tag ? [data.tag] : null);

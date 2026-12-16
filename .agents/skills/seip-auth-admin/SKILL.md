@@ -17,6 +17,8 @@ description: >-
    - `Auth.handleProxy()` ordena `roleRoutes` por especificidad (prefijos más largos primero), soporta `Authorization: Bearer`, `desktopOnlyRoutes` / `webOnlyRoutes`, y evita bucles de redirección con `guestOnlyRoutes`.
 3. **Revocación persistente**: `Auth.logout()` revoca `_sessionId` en memoria y disco (`<userDataDir>/database/.revoked-sessions.json` en producción).
 4. **Rutas de Auth**: `/auth/login`, `/auth/register`, `/auth/forgot-password`, `/auth/reset-password` + `/dashboard` y `/dashboard/profile` con `robots: { index: false, follow: false }`.
+5. **Sesiones separadas admin/usuario**: `/admin` usa cookie `admin_auth` + `scope: "admin"` (`ADMIN_COOKIE_KEY` / `ADMIN_SCOPE` en `admin.config.js`) y `/dashboard` cookie `auth` + `scope: "user"`. Toda llamada de las plantillas a `Auth.login`, `user`, `requireAuth`, `requireRole`, `handleProxy`, `safeAction`/`apiHandler` (y `RequestOptions.Scope` en Go) debe pasar su `scope`; los challenges 2FA llevan `scope` y se rechazan si no coincide. Nunca volver a compartir cookie entre `admins` y `users`: un admin se trataría como el usuario con el mismo `id`.
+6. **CRUD con `--auth`**: protege cada página con `requireCrudSession()` antes de leer datos, nunca solo con un `layout.jsx` (Next.js renderiza layout y página en paralelo y los datos se filtrarían).
 
 ## Reglas de `Otp` (`core/otp.js`)
 - TOTP RFC 6238 con protección **anti-replay** (`otp_last_step`): nunca aceptar el mismo paso temporal ni uno anterior.

@@ -37,6 +37,9 @@ type tokenEnvelope struct {
 type RequestOptions struct {
 	CookieKey string
 	Secret    string
+	// Scope, when set, only accepts sessions issued with Auth.login(..., { scope }) for that scope
+	// (e.g. "admin" for the /admin panel, "user" for /dashboard).
+	Scope string
 }
 
 // UserFromContext retrieves the authenticated User injected by RequireAuth / RequireRole.
@@ -170,7 +173,16 @@ func VerifyRequest(r *http.Request, opts ...RequestOptions) (User, error) {
 	if token == "" {
 		return nil, ErrMissingToken
 	}
-	return VerifyToken(token, cfg.Secret)
+	user, err := VerifyToken(token, cfg.Secret)
+	if err != nil {
+		return nil, err
+	}
+	if cfg.Scope != "" {
+		if scope, _ := user["_scope"].(string); scope != cfg.Scope {
+			return nil, ErrInvalidToken
+		}
+	}
+	return user, nil
 }
 
 // HasRole checks whether `user` holds at least one of the required roles (`role` or `roles`).

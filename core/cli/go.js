@@ -405,7 +405,12 @@ export async function makeGo(subcommand = "init", target = null, options = {}) {
     log(colors.bold("\nHabilita Go Route Handlers en next.config (Next.js 16.5+ con Turbopack y Go >= 1.24):"));
     log(colors.gray("  export default { experimental: { goRoutes: true } };"));
   }
-  log(colors.yellow("  Nota: los route.go se compilan para el SO donde corres `next build`; para una VPS Linux haz el build en Linux/WSL.\n"));
+  log(
+    colors.yellow(
+      "  Nota: los route.go se compilan para el SO donde corres `next build`; para una VPS Linux haz el build en Linux\n" +
+        "  (en WSL, sobre una copia del proyecto en el disco de Linux, no en /mnt/c: npm install ahí rompe los módulos de Windows).\n"
+    )
+  );
 
   return { moduleName, createdGoMod, appDir, internalDir, copied, skipped, nextConfig: goConfig };
 }

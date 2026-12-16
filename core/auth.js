@@ -422,6 +422,19 @@ class Auth {
     }
   }
 
+  /**
+   * True when a session payload belongs to the given scope (`Auth.login(..., { scope })`).
+   * Without a scope every payload matches (backward compatible). Used to keep separate login areas
+   * (e.g. "admin" vs "user") from accepting each other's tokens even if both share JWT_SECRET.
+   * @param {Object|null} payload
+   * @param {string|null|undefined} scope
+   * @returns {boolean}
+   */
+  static matchesScope(payload, scope) {
+    if (scope === undefined || scope === null || scope === "") return Boolean(payload);
+    return Boolean(payload) && payload._scope === scope;
+  }
+
   static verifyToken(token, secret = process.env.JWT_SECRET) {
     const payload = this._verifyRawToken(token, secret);
     if (!payload || payload._purpose === "2fa_challenge") return null;
@@ -576,6 +589,7 @@ class Auth {
       redirectToForbidden = redirectToDashboard,
       cookieKey = "auth",
       secret = process.env.JWT_SECRET,
+      scope = null,
     } = options;
 
     let pathname = "/";
@@ -663,14 +677,20 @@ class Auth {
       });
     };
 
+    // Native tokens from another login area (`scope`) are treated as anonymous here.
+    const verifyScoped = (raw) => {
+      const payload = raw ? this.verifyToken(raw, secret) : null;
+      return payload && this.matchesScope(payload, scope) ? payload : null;
+    };
+
     let user = null;
     if (adapterState.adapter && adapterState.mode === "primary") {
       user = await resolveFromAdapter();
       if (!user && !adapterState.strictPrimary && token) {
-        user = this.verifyToken(token, secret);
+        user = verifyScoped(token);
       }
     } else {
-      user = token ? this.verifyToken(token, secret) : null;
+      user = verifyScoped(token);
       if (!user && adapterState.adapter) {
         user = await resolveFromAdapter();
       }
@@ -850,12 +870,15 @@ class Auth {
   static async user(cookiesOrRequest = null, cookieKeyOrOptions = "auth", options = {}) {
     let cookieKey = "auth";
     let secret = process.env.JWT_SECRET;
+    let scope = null;
     if (typeof cookieKeyOrOptions === "object" && cookieKeyOrOptions !== null) {
       cookieKey = cookieKeyOrOptions.cookieKey || "auth";
       secret = cookieKeyOrOptions.secret ?? secret;
+      scope = cookieKeyOrOptions.scope ?? null;
     } else {
       cookieKey = cookieKeyOrOptions || "auth";
       secret = options?.secret ?? secret;
+      scope = options?.scope ?? null;
     }
 
     let token = null;
@@ -913,7 +936,7 @@ class Auth {
     if (token) {
       await awaitConnection();
       nativeUser = this.verifyToken(token, secret);
-      if (nativeUser) return nativeUser;
+      if (nativeUser && this.matchesScope(nativeUser, scope)) return nativeUser;
     }
 
     if (adapterState.adapter && adapterState.mode !== "primary") {
@@ -931,8 +954,8 @@ class Auth {
    * @returns {Promise<Object>}
    */
   static async requireAuth(cookiesOrRequest = null, options = {}) {
-    const { cookieKey = "auth", secret, redirectTo = null, message = "Unauthorized" } = options;
-    const currentUser = await this.user(cookiesOrRequest, cookieKey, { secret });
+    const { cookieKey = "auth", secret, scope = null, redirectTo = null, message = "Unauthorized" } = options;
+    const currentUser = await this.user(cookiesOrRequest, cookieKey, { secret, scope });
     if (!currentUser) {
       if (redirectTo) {
         await tryNextRedirect(redirectTo);
@@ -975,10 +998,13 @@ class Auth {
       cookieKey = "auth",
       cookieStore = null,
       secret = process.env.JWT_SECRET,
+      scope = null,
     } = options;
 
     const sessionId = randomUUID();
-    const token = this.generateToken({ ...data, _sessionId: sessionId }, secret, expiresIn);
+    const claims = { ...data, _sessionId: sessionId };
+    if (scope) claims._scope = String(scope);
+    const token = this.generateToken(claims, secret, expiresIn);
     const ttlSeconds = parseDuration(expiresIn);
 
     const isProd = process.env.NODE_ENV === "production" && !Config.isDesktop();

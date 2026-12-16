@@ -1,12 +1,13 @@
 import { apiHandler } from "@seip/nextjs/action";
 import { Logger } from "@seip/nextjs/logger";
-import { ADMIN_COOKIE_KEY, ADMIN_ROLES } from "../../../admin/admin.config";
+import { ADMIN_COOKIE_KEY, ADMIN_ROLES, ADMIN_SCOPE } from "../../../admin/admin.config";
 
 export const GET = apiHandler(
   {
     auth: true,
     roles: ADMIN_ROLES,
     cookieKey: ADMIN_COOKIE_KEY,
+    scope: ADMIN_SCOPE,
   },
   async ({ query }) => {
     const date = query?.date || undefined;
@@ -23,6 +24,7 @@ export const DELETE = apiHandler(
     auth: true,
     roles: ADMIN_ROLES,
     cookieKey: ADMIN_COOKIE_KEY,
+    scope: ADMIN_SCOPE,
   },
   async ({ data, query }) => {
     const date = data?.date || query?.date || undefined;

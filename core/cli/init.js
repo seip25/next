@@ -377,6 +377,9 @@ export async function runInit(options = {}) {
   log(colors.green(`  [OK] Carpetas base: ${relPosix(path.join(baseRoot, "models"))}, ${relPosix(path.join(baseRoot, "services"))}, database/, logs/`));
   if (gitignoreUpdated) log(colors.green("  [OK] .gitignore actualizado (.env, database/*.db, database/backups/, logs/, deploy/)"));
   if (uiResult) log(colors.green(`  [OK] UI Kit Bootstrap Material copiado en ${relPosix(uiResult.dir)} (${uiResult.copied.length} archivos)`));
+  if (uiResult?.globalCssStatus === "reset") {
+    log(colors.green(`  [OK] ${uiResult.globalCss}: CSS de ejemplo de create-next-app reemplazado por Bootstrap Material (respaldo .bak)`));
+  }
   if (authResult) log(colors.green(`  [OK] Auth instalado (/auth/* + /dashboard/* + proxy.${authResult.proxyExt || "js"})`));
   if (adminResult) log(colors.green("  [OK] Panel Admin instalado (/admin + métricas + caché + logs)"));
   if (seoCreated) log(colors.green("  [OK] SEO (sitemap.xml + robots.txt) generado"));

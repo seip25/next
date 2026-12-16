@@ -5,6 +5,7 @@ import User from "{{MODELS_IMPORT}}/user";
 import ProfileClient from "./profile-client";
 
 const AUTH_COOKIE_KEY = "auth";
+const AUTH_SCOPE = "user";
 
 // Request data (cookies/params) is read inside <Suspense>: compatible with and without
 // `cacheComponents` (Next.js 16+), no `export const dynamic` needed.
@@ -20,6 +21,7 @@ async function ProfileContent() {
   const cookieStore = await cookies();
   const sessionUser = await Auth.requireAuth(cookieStore, {
     cookieKey: AUTH_COOKIE_KEY,
+    scope: AUTH_SCOPE,
     redirectTo: "/auth/login",
   });
 

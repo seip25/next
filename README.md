@@ -603,6 +603,7 @@ export async function logout() {
 | `cookieKey` | `"auth"` | Nombre de la cookie. |
 | `cookieStore` | `cookies()` de `next/headers` | Pásalo solo si quieres usar otro store. |
 | `secret` | `JWT_SECRET` | |
+| `scope` | — | Firma la sesión para un área de login (`"user"`, `"admin"`…). `Auth.user`, `requireAuth`, `requireRole`, `handleProxy`, `safeAction` y `apiHandler` aceptan la misma opción `scope` y rechazan tokens de otra área, aunque compartan `JWT_SECRET`. Sin `scope` no se comprueba nada. |
 
 Devuelve `{ token, cookie, cookieSet }`. La cookie es `httpOnly`, `sameSite=lax` y `secure` en
 producción (salvo en desktop, que corre en `http://127.0.0.1`).
@@ -1655,7 +1656,8 @@ import User from "@/models/user";
 import Order from "@/models/order";
 
 export const ADMIN_ROLES = ["superadmin", "admin", "viewer"];
-export const ADMIN_COOKIE_KEY = "auth";
+export const ADMIN_COOKIE_KEY = "admin_auth"; // sesión propia, separada de /dashboard ("auth")
+export const ADMIN_SCOPE = "admin";
 
 export const adminRegistry = AdminKit.registerModels([
   Admin,
@@ -1683,9 +1685,13 @@ export async function proxy(request) {
     redirectToLogin: "/admin/login",
     redirectToDashboard: "/admin",
     redirectToForbidden: "/admin/login",
+    cookieKey: "admin_auth",
+    scope: "admin",
   });
 }
 ```
+
+El panel usa su **propia sesión** (cookie `admin_auth`, scope `"admin"`) y `/dashboard` la suya (`auth`, scope `"user"`): un admin y un usuario con el mismo `id` nunca se confunden. `npx seip admin` revisa tu `proxy.js` y lo ajusta si usa la plantilla de `make:auth`; en proyectos creados con versiones anteriores, `npx seip admin --force` actualiza las plantillas.
 
 ---
 
@@ -2069,6 +2075,9 @@ npx seip make:crud Product [--auth] [--route=productos] [--force]
 
 Inspecciona el esquema del modelo y genera Server Actions (`safeAction` con `Model.validator` y revalidación de caché), formulario validado (`form.jsx`), tabla responsiva `<DataTable exportable={false} />` (`table.jsx`) y rutas `/products`, `/products/new` y `/products/[id]/edit`.
 
+- La tabla se crea con una migración (`database/migrations/*_create_<tabla>.sql`), así `deploy` también la crea en la VPS.
+- `--auth` protege todo el CRUD: las Server Actions usan `auth: true` y cada página (listado, `/new`, `/[id]/edit`) llama a `requireCrudSession()` (`require-session.js`) antes de leer datos, redirigiendo a `/auth/login?from=/products`. No se usa un `layout.jsx` porque Next.js renderiza layout y página en paralelo: un layout no protege los datos de la página.
+
 ---
 
 ## ⚙️ Cola de trabajos (`Queue`)
@@ -2240,7 +2249,7 @@ Notas para desplegar desde Windows:
 - Los módulos nativos compilados para Windows/macOS (`sharp`, `better-sqlite3`, `bcrypt`…) se quitan del paquete y se reinstalan para Linux en la VPS.
 - El archivo se extrae ignorando dueño/permisos de Windows (`umask 022`, sin archivos 777) y se borran los archivos de la versión anterior que ya no existen.
 - Con `--ssl`, el primer deploy usa `nginx.http.conf` hasta que Certbot emite el certificado.
-- Los Go Route Handlers (`route.go`) se compilan para el SO del build y Next.js no soporta compilación cruzada: si los usas, haz el build en Linux/WSL (el deploy aborta si detecta un binario Go no-Linux).
+- Los Go Route Handlers (`route.go`) se compilan para el SO del build y Next.js no soporta compilación cruzada: si los usas, haz el build en Linux (el deploy aborta si detecta un binario Go no-Linux). En WSL usa una copia del proyecto en el disco de Linux (`git clone` en `~/app`, `npm ci`, `npx seip deploy --build`): correr `npm install` desde WSL sobre la carpeta de Windows reemplaza los módulos nativos (sharp, `@next/swc`) y rompe el proyecto en Windows.
 
 ### Despliegue manual en VPS (PM2 + Nginx)
 

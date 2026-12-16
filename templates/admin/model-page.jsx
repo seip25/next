@@ -5,7 +5,7 @@ import { Auth } from "@seip/nextjs/auth";
 import { AdminKit } from "@seip/nextjs/admin";
 import { Badge } from "{{UI_IMPORT}}";
 import ModelTable from "../../model-table";
-import { ADMIN_COOKIE_KEY, ADMIN_ROLES, adminRegistry } from "../../admin.config";
+import { ADMIN_COOKIE_KEY, ADMIN_ROLES, ADMIN_SCOPE, adminRegistry } from "../../admin.config";
 
 // Request data (cookies/params) is read inside <Suspense>: compatible with and without
 // `cacheComponents` (Next.js 16+), no `export const dynamic` needed.
@@ -21,6 +21,7 @@ async function AdminModelContent({ params, searchParams }) {
   const cookieStore = await cookies();
   await Auth.requireRole(ADMIN_ROLES, cookieStore, {
     cookieKey: ADMIN_COOKIE_KEY,
+    scope: ADMIN_SCOPE,
     redirectTo: "/admin/login",
     redirectToForbidden: "/admin/login",
   });

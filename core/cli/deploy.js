@@ -533,8 +533,10 @@ export function packDeployRelease(options = {}) {
     throw new Error(
       `[DEPLOY ERROR] El build contiene Go Route Handlers compilados para ${process.platform} (${foreignGo.join(", ")}), ` +
         "que no se ejecutan en una VPS Linux y Next.js no soporta compilación cruzada. " +
-        "Haz el build en Linux (por ejemplo dentro de WSL: `wsl npx seip deploy --build` con node_modules instalados en WSL) " +
-        "o usa --allow-foreign-binaries si tu VPS no es Linux."
+        "Haz el build en Linux: en WSL usa una copia del proyecto dentro del disco de Linux " +
+        "(p. ej. `git clone` en ~/app, `npm ci` y `npx seip deploy --build` desde ahí). No corras `npm install` en WSL " +
+        "sobre la carpeta de Windows: reemplaza los módulos nativos (sharp, @next/swc) y rompe el proyecto en Windows. " +
+        "Si tu VPS no es Linux, usa --allow-foreign-binaries."
     );
   }
 

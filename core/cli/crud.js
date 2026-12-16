@@ -4,6 +4,7 @@ import { pathToFileURL } from "node:url";
 import colors from "../util/colors.js";
 import AdminKit from "../admin.js";
 import { makeUi } from "./ui.js";
+import { ensureModelMigration } from "./migrate.js";
 
 function readJsonLenient(file) {
   try {
@@ -450,13 +451,13 @@ export default CrudTable;
 `;
 }
 
-function buildListPageFile({ modelImportStmt, uiImport, label, routePath, primaryKey }) {
+function buildListPageFile({ modelImportStmt, uiImport, label, routePath, primaryKey, needsAuth }) {
   return `import { Suspense } from "react";
 import Link from "next/link";
 import { connection } from "next/server";
 import { Button } from ${JSON.stringify(uiImport)};
 ${modelImportStmt}
-import CrudTable from "./table";
+import CrudTable from "./table";${needsAuth ? `\nimport { requireCrudSession } from "./require-session";` : ""}
 
 // Rendered per request (connection()) inside <Suspense>: works with and without \`cacheComponents\`.
 export default function CrudListPage() {
@@ -468,7 +469,7 @@ export default function CrudListPage() {
 }
 
 async function CrudListContent() {
-  await connection();
+  await connection();${needsAuth ? "\n  await requireCrudSession();" : ""}
   const rows = await Model.all({ orderBy: { ${primaryKey}: "DESC" } });
   const plainRows = JSON.parse(JSON.stringify(rows || []));
 
@@ -491,7 +492,48 @@ async function CrudListContent() {
 `;
 }
 
-function buildNewPageFile() {
+function buildSessionFile({ routePath }) {
+  const loginPath = `/auth/login?from=${encodeURIComponent(routePath)}`;
+  return `import { cookies } from "next/headers";
+import { Auth } from "@seip/nextjs/auth";
+
+/**
+ * Generado con \`make:crud --auth\`. Llama a esto al inicio de cada página del CRUD, antes de leer datos:
+ * Next.js renderiza layout y página en paralelo, así que un layout no protege los datos de la página.
+ * Las Server Actions del CRUD ya exigen sesión con \`auth: true\`.
+ */
+export async function requireCrudSession() {
+  const cookieStore = await cookies();
+  return Auth.requireAuth(cookieStore, { redirectTo: ${JSON.stringify(loginPath)} });
+}
+`;
+}
+
+function buildNewPageFile({ needsAuth } = {}) {
+  if (needsAuth) {
+    return `import { Suspense } from "react";
+import { requireCrudSession } from "../require-session";
+import CrudForm from "../form";
+
+// Session is checked inside <Suspense> (cookies are request data): works with and without \`cacheComponents\`.
+export default function NewItemPage() {
+  return (
+    <Suspense fallback={<div className="container py-5 text-center small text-body-secondary">Cargando…</div>}>
+      <NewItemContent />
+    </Suspense>
+  );
+}
+
+async function NewItemContent() {
+  await requireCrudSession();
+  return (
+    <div className="container py-4" style={{ maxWidth: "56rem" }}>
+      <CrudForm mode="create" />
+    </div>
+  );
+}
+`;
+  }
   return `import CrudForm from "../form";
 
 export default function NewItemPage() {
@@ -504,7 +546,7 @@ export default function NewItemPage() {
 `;
 }
 
-function buildEditPageFile({ modelImportStmt, primaryKey, isIntPk }) {
+function buildEditPageFile({ modelImportStmt, primaryKey, isIntPk, needsAuth }) {
   const idLookup = isIntPk
     ? `const lookupId = /^\\d+$/.test(String(rawId)) ? Number(rawId) : rawId;`
     : `const lookupId = rawId;`;
@@ -512,7 +554,7 @@ function buildEditPageFile({ modelImportStmt, primaryKey, isIntPk }) {
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 ${modelImportStmt}
-import CrudForm from "../../form";
+import CrudForm from "../../form";${needsAuth ? `\nimport { requireCrudSession } from "../../require-session";` : ""}
 
 // Rendered per request (connection()) inside <Suspense>: works with and without \`cacheComponents\`.
 export default function EditItemPage({ params }) {
@@ -524,7 +566,7 @@ export default function EditItemPage({ params }) {
 }
 
 async function EditItemContent({ params }) {
-  await connection();
+  await connection();${needsAuth ? "\n  await requireCrudSession();" : ""}
   const resolved = await params;
   const rawId = resolved?.id;
   if (!rawId) notFound();
@@ -671,6 +713,7 @@ export async function makeCrud(modelTarget, options = {}) {
       label,
       routePath,
       primaryKey,
+      needsAuth,
     }),
     force,
     cwd,
@@ -679,7 +722,19 @@ export async function makeCrud(modelTarget, options = {}) {
     backedUp
   );
 
-  writeIfChangedOrAllowed(newPagePath, buildNewPageFile(), force, cwd, copied, skipped, backedUp);
+  writeIfChangedOrAllowed(newPagePath, buildNewPageFile({ needsAuth }), force, cwd, copied, skipped, backedUp);
+
+  if (needsAuth) {
+    writeIfChangedOrAllowed(
+      path.join(crudDir, "require-session.js"),
+      buildSessionFile({ routePath }),
+      force,
+      cwd,
+      copied,
+      skipped,
+      backedUp
+    );
+  }
 
   writeIfChangedOrAllowed(
     editPagePath,
@@ -687,6 +742,7 @@ export async function makeCrud(modelTarget, options = {}) {
       modelImportStmt: buildModelImport(editPagePath),
       primaryKey,
       isIntPk,
+      needsAuth,
     }),
     force,
     cwd,
@@ -700,11 +756,12 @@ export async function makeCrud(modelTarget, options = {}) {
     { cwd, dir: uiDir, silent: true }
   );
 
-  // Ensure table exists in configured database when reachable
+  // Ensure the table exists through a migration file (so `deploy` can create it on the VPS too).
+  let migration = null;
   try {
     const dbInstance = ModelClass.getDatabase();
     await dbInstance.init();
-    await dbInstance.query(ModelClass.toDDL(dbInstance.type));
+    migration = await ensureModelMigration(dbInstance, ModelClass, { cwd });
   } catch {
     // Skip silently if DB is offline during codegen
   }
@@ -714,6 +771,9 @@ export async function makeCrud(modelTarget, options = {}) {
   if (skipped.length > 0) log(colors.yellow(`  Ya existían (sin cambios, usa --force): ${skipped.length} archivos`));
   if (backedUp.length > 0) log(colors.gray(`  Respaldos (.bak): ${backedUp.join(", ")}`));
   if (ui.copied.length > 0) log(colors.gray(`  Componentes UI copiados: ${ui.copied.join(", ")}`));
+  if (ui.globalCssStatus === "reset") log(colors.gray(`  ${ui.globalCss}: CSS de ejemplo de create-next-app reemplazado por Bootstrap Material (respaldo .bak)`));
+  if (migration?.created) log(colors.gray(`  Migración creada: ${migration.file}`));
+  if (needsAuth) log(colors.gray("  --auth: cada página exige sesión (require-session.js) y las Server Actions usan auth: true"));
   log("");
 
   return {

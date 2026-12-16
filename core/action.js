@@ -150,6 +150,7 @@ function safeAction(optionsOrHandler, maybeHandler) {
     cookieKey = "auth",
     cookieStore = null,
     secret = undefined,
+    scope = null,
     rateLimit = null,
     revalidatePaths = null,
     revalidateTags = null,
@@ -200,7 +201,7 @@ function safeAction(optionsOrHandler, maybeHandler) {
 
       // 2. Optional Authentication & RBAC
       if (needsAuth) {
-        user = await Auth.user(cookieStore, cookieKey, { secret });
+        user = await Auth.user(cookieStore, cookieKey, { secret, scope });
         if (!user) {
           return {
             success: false,
@@ -334,6 +335,7 @@ function apiHandler(optionsOrHandler, maybeHandler) {
     rolePermissions = null,
     cookieKey = "auth",
     secret = undefined,
+    scope = null,
     rateLimit = null,
     cors = false,
     status: defaultStatus = 200,
@@ -400,7 +402,7 @@ function apiHandler(optionsOrHandler, maybeHandler) {
       // 2. Optional Auth & RBAC
       let user = null;
       if (needsAuth) {
-        user = await Auth.user(request, cookieKey, { secret });
+        user = await Auth.user(request, cookieKey, { secret, scope });
         if (!user) {
           return jsonResponse({ error: true, code: "UNAUTHORIZED", message: "Unauthorized" }, 401, rateHeaders);
         }

@@ -165,6 +165,8 @@ export class Auth {
   static decrypt(data: string, secret?: string): any;
   static generateToken(payload: any, secret?: string, expiresIn?: string | number): string;
   static verifyToken(token: string, secret?: string): any;
+  /** True when `payload._scope` equals `scope` (always true without a scope). */
+  static matchesScope(payload: any, scope?: string | null): boolean;
   static createTwoFactorChallenge(payload: Record<string, any>, options?: { expiresIn?: string | number; secret?: string }): string;
   static verifyTwoFactorChallenge(token: string, secret?: string): any;
   /** Sanitizes `?from=...` post-login redirects to prevent Open Redirect attacks. */
@@ -189,6 +191,8 @@ export class Auth {
       redirectToForbidden?: string;
       cookieKey?: string;
       secret?: string;
+      /** Only accept native tokens issued with `Auth.login(..., { scope })` for this scope. */
+      scope?: string | null;
     }
   ): Promise<Response | null>;
   static useAdapter(
@@ -202,12 +206,12 @@ export class Auth {
   ): { name: string; getUser: (ctx?: Record<string, any>) => Promise<any> };
   static user(
     cookiesOrRequest?: any,
-    cookieKeyOrOptions?: string | { cookieKey?: string; secret?: string },
-    options?: { secret?: string }
+    cookieKeyOrOptions?: string | { cookieKey?: string; secret?: string; scope?: string | null },
+    options?: { secret?: string; scope?: string | null }
   ): Promise<any>;
   static requireAuth(
     cookiesOrRequest?: any,
-    options?: { cookieKey?: string; secret?: string; redirectTo?: string | null; message?: string }
+    options?: { cookieKey?: string; secret?: string; scope?: string | null; redirectTo?: string | null; message?: string }
   ): Promise<any>;
   static requireRole(
     roles: string | string[],
@@ -215,6 +219,7 @@ export class Auth {
     options?: {
       cookieKey?: string;
       secret?: string;
+      scope?: string | null;
       redirectTo?: string | null;
       redirectToForbidden?: string | null;
       message?: string;
@@ -229,6 +234,8 @@ export class Auth {
       cookieKey?: string;
       cookieStore?: any;
       secret?: string;
+      /** Signs the session for one login area (e.g. "admin" | "user"); see `matchesScope`. */
+      scope?: string | null;
     }
   ): Promise<{ token: string; cookie: any; cookieSet: boolean }>;
   static logout(options?: { cookieKey?: string; cookieStore?: any; secret?: string }): Promise<boolean>;
@@ -497,6 +504,8 @@ export interface SafeActionOptions {
   cookieKey?: string;
   cookieStore?: any;
   secret?: string;
+  /** Only accept sessions issued for this `Auth.login` scope. */
+  scope?: string | null;
   rateLimit?: {
     max?: number;
     windowMs?: number;
@@ -544,6 +553,8 @@ export interface ApiHandlerOptions {
   rolePermissions?: Record<string, string[]> | null;
   cookieKey?: string;
   secret?: string;
+  /** Only accept sessions issued for this `Auth.login` scope. */
+  scope?: string | null;
   rateLimit?: {
     max?: number;
     windowMs?: number;

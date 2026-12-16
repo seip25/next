@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import { cookies } from "next/headers";
 import { Auth } from "@seip/nextjs/auth";
 import AdminShell from "./admin-shell";
-import { ADMIN_COOKIE_KEY, ADMIN_ROLES, adminRegistry } from "./admin.config";
+import { ADMIN_COOKIE_KEY, ADMIN_ROLES, ADMIN_SCOPE, adminRegistry } from "./admin.config";
 import { adminLogoutAction } from "./actions";
 
 export const metadata = {
@@ -22,7 +22,7 @@ export default function AdminLayout({ children }) {
 
 async function AdminLayoutContent({ children }) {
   const cookieStore = await cookies();
-  const user = await Auth.user(cookieStore, ADMIN_COOKIE_KEY);
+  const user = await Auth.user(cookieStore, { cookieKey: ADMIN_COOKIE_KEY, scope: ADMIN_SCOPE });
   const isAdmin = Boolean(user && Auth.hasRole(user, ADMIN_ROLES));
 
   if (!isAdmin) {

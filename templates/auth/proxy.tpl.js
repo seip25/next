@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 import { Auth } from "@seip/nextjs/auth";
 
+// /admin y /dashboard son sesiones separadas: cookie y scope distintos (ver admin.config.js y src/actions/auth).
+const ADMIN_SESSION = { cookieKey: "admin_auth", scope: "admin" };
+const USER_SESSION = { cookieKey: "auth", scope: "user" };
+
 export async function proxy(request) {
   const pathname = request?.nextUrl?.pathname || "/";
 
@@ -17,7 +21,7 @@ export async function proxy(request) {
       redirectToLogin: "/admin/login",
       redirectToDashboard: "/admin",
       redirectToForbidden: "/admin/login",
-      cookieKey: "auth",
+      ...ADMIN_SESSION,
     });
     if (adminGuarded) return adminGuarded;
     return NextResponse.next();
@@ -29,7 +33,7 @@ export async function proxy(request) {
     redirectToLogin: "/auth/login",
     redirectToDashboard: "/dashboard",
     redirectToForbidden: "/dashboard",
-    cookieKey: "auth",
+    ...USER_SESSION,
   });
 
   if (guarded) return guarded;

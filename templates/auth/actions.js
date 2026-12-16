@@ -12,6 +12,8 @@ import { safeAction } from "@seip/nextjs/action";
 import User from "{{MODELS_IMPORT}}/user";
 
 const AUTH_COOKIE_KEY = "auth";
+// Scope firmado en la sesión: /admin usa su propia cookie y scope ("admin"), así sus tokens no valen aquí.
+const AUTH_SCOPE = "user";
 
 function sha256Hex(raw) {
   return createHash("sha256").update(String(raw || ""), "utf8").digest("hex");
@@ -68,7 +70,7 @@ export const registerAction = safeAction(
     const cookieStore = await cookies();
     await Auth.login(
       { id: userId, name: data.name, email, role: "user" },
-      { cookieKey: AUTH_COOKIE_KEY, cookieStore }
+      { cookieKey: AUTH_COOKIE_KEY, scope: AUTH_SCOPE, cookieStore }
     );
 
     redirect("/dashboard");
@@ -107,6 +109,7 @@ export const loginAction = safeAction(
           name: user.name || "",
           email: user.email,
           role: user.role || "user",
+          scope: AUTH_SCOPE,
           next: nextPath,
         },
         { expiresIn: "5m" }
@@ -125,7 +128,7 @@ export const loginAction = safeAction(
     const cookieStore = await cookies();
     await Auth.login(
       { id: user.id, name: user.name || "", email: user.email, role: user.role || "user" },
-      { cookieKey: AUTH_COOKIE_KEY, cookieStore }
+      { cookieKey: AUTH_COOKIE_KEY, scope: AUTH_SCOPE, cookieStore }
     );
 
     redirect(nextPath);
@@ -142,7 +145,7 @@ export const verifyLoginOtpAction = safeAction(
   },
   async ({ data }) => {
     const pending = Auth.verifyTwoFactorChallenge(data.challengeToken);
-    if (!pending || !pending.id) {
+    if (!pending || !pending.id || pending.scope !== AUTH_SCOPE) {
       return {
         success: false,
         error: true,
@@ -201,7 +204,7 @@ export const verifyLoginOtpAction = safeAction(
     const cookieStore = await cookies();
     await Auth.login(
       { id: user.id, name: user.name || "", email: user.email, role: user.role || "user" },
-      { cookieKey: AUTH_COOKIE_KEY, cookieStore }
+      { cookieKey: AUTH_COOKIE_KEY, scope: AUTH_SCOPE, cookieStore }
     );
 
     redirect(Auth.safeRedirect(pending.next, "/dashboard"));
@@ -303,6 +306,7 @@ export const updateProfileAction = safeAction(
   {
     auth: true,
     cookieKey: AUTH_COOKIE_KEY,
+    scope: AUTH_SCOPE,
     schema: {
       name: { required: true, min: 2, trim: true },
     },
@@ -323,7 +327,7 @@ export const updateProfileAction = safeAction(
     const cookieStore = await cookies();
     await Auth.login(
       { id: dbUser.id, name: data.name, email: dbUser.email, role: dbUser.role || "user" },
-      { cookieKey: AUTH_COOKIE_KEY, cookieStore }
+      { cookieKey: AUTH_COOKIE_KEY, scope: AUTH_SCOPE, cookieStore }
     );
 
     return {
@@ -338,6 +342,7 @@ export const changePasswordAction = safeAction(
   {
     auth: true,
     cookieKey: AUTH_COOKIE_KEY,
+    scope: AUTH_SCOPE,
     schema: {
       currentPassword: { required: true, min: 1 },
       newPassword: { required: true, min: 8 },
@@ -368,6 +373,7 @@ export const beginTwoFactorSetupAction = safeAction(
   {
     auth: true,
     cookieKey: AUTH_COOKIE_KEY,
+    scope: AUTH_SCOPE,
   },
   async ({ user }) => {
     const secret = Otp.generateSecret();
@@ -398,6 +404,7 @@ export const confirmTwoFactorSetupAction = safeAction(
   {
     auth: true,
     cookieKey: AUTH_COOKIE_KEY,
+    scope: AUTH_SCOPE,
     schema: {
       setupToken: { required: true },
       code: { required: true, trim: true },
@@ -447,6 +454,7 @@ export const disableTwoFactorAction = safeAction(
   {
     auth: true,
     cookieKey: AUTH_COOKIE_KEY,
+    scope: AUTH_SCOPE,
     schema: {
       password: { required: true, min: 1 },
     },
