@@ -132,12 +132,18 @@ npm install multer           # Solo para Upload.disk() / Upload.storage() (Expre
 npm install bcrypt           # Solo para verificar hashes bcrypt existentes
 ```
 
-Para inicializar un proyecto Next.js nuevo en un solo paso:
+Para inicializar un proyecto en un solo paso (en una carpeta vacía o en un proyecto de `create-next-app`):
 
 ```bash
-npx seip init                           # .env + JWT_SECRET, next.config standalone, globals.css y UI Kit
-npx seip init --auth --admin --agents   # Incluye Auth, Panel Admin y AGENTS.md + CLAUDE.md + .agents/skills/
+npx seip init                           # Interactivo: pregunta nombre, puerto, src/, UI Kit, Auth, Admin, SEO, Electron, guías IA e instalación
+npx seip init --auth --admin --agents   # Sin preguntas: solo lo indicado por flags
+npx seip init --yes                     # Sin preguntas, valores por defecto (solo UI Kit)
 ```
+
+Si la carpeta todavía no es un proyecto Next.js (por ejemplo, solo hiciste `npm i @seip/nextjs`),
+`init` agrega los scripts `dev`, `build` y `start` al `package.json`, crea `jsconfig.json` (alias `@/*`),
+`app/layout.js` y `app/page.js`, e instala `next`, `react` y `react-dom`. En un proyecto existente solo
+agrega los scripts que falten: nunca reemplaza los tuyos.
 
 Lo que **no** necesita nada extra: SQLite (Node 22.13+), hash `scrypt`, Auth, RateLimit,
 Validator, Upload con Server Actions, IA (usa `fetch`), SEO y los componentes UI.
@@ -2182,7 +2188,9 @@ se copia la plantilla empaquetada.
 
 ```bash
 # Inicialización rápida de proyecto Next.js
-npx seip init [--auth] [--admin] [--seo] [--desktop] [--agents] [--no-ui] [--no-install] [--force]
+npx seip init                            # interactivo (pregunta todo)
+npx seip init [--auth] [--admin [--user --password]] [--seo] [--desktop] [--agents] [--src | --no-src]
+              [--name] [--port] [--no-ui] [--no-install] [--force] [--yes] [--interactive]
 
 # Modelos, CRUD y migraciones
 npx seip make:model User [--dir=src/models]

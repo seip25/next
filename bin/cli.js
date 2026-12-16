@@ -72,6 +72,9 @@ const BOOLEAN_FLAGS = [
   "no-migrate",
   "no-install",
   "user-only",
+  "src",
+  "no-src",
+  "interactive",
   "allow-foreign-binaries",
 ];
 
@@ -86,7 +89,7 @@ function showHelp() {
 
   console.log(colors.bold("Comandos disponibles:\n"));
 
-  console.log(colors.green("  init [--auth --admin --agents]") + colors.gray(" Inicializa Next.js (.env, standalone, instala Bootstrap Material salvo --no-install, AGENTS.md/skills)"));
+  console.log(colors.green("  init [--auth --admin --agents]") + colors.gray(" Crea/configura el proyecto Next.js (interactivo sin flags; --yes usa valores por defecto). Instala Next.js si falta"));
   console.log(colors.green("  make:model <Name> [--dir] ") + colors.gray("Crea un modelo en src/models o app/models"));
   console.log(colors.green("  make:migration [name]     ") + colors.gray("Genera migración SQL comparando modelos con la BD"));
   console.log(colors.green("  migrate                   ") + colors.gray("Ejecuta migraciones pendientes"));
@@ -123,7 +126,12 @@ async function run() {
 
   switch (command) {
     case "init": {
+      // Without feature flags (and without --yes) init asks for everything interactively.
+      const featureFlags = ["auth", "admin", "seo", "desktop", "agents", "no-ui", "no-install", "src", "no-src", "user", "password"];
+      const interactive = flags.interactive ? "always" : !autoYes && !featureFlags.some((f) => flags[f] !== undefined);
       await runInit({
+        interactive,
+        src: flags.src ? true : flags["no-src"] ? false : undefined,
         name: typeof flags.name === "string" ? flags.name : undefined,
         port: typeof flags.port === "string" ? flags.port : undefined,
         ui: !flags["no-ui"],

@@ -8,6 +8,8 @@ import { makeAuth } from "./auth.js";
 import { setupAdmin } from "./admin.js";
 import { makeSeo } from "./seo.js";
 import { makeDesktop } from "./desktop.js";
+import { createPrompter } from "./prompt.js";
+import Otp from "../otp.js";
 
 function readJson(file) {
   try {
@@ -125,14 +127,16 @@ export default nextConfig;
   return { status: "manual", file: path.basename(existing) };
 }
 
-function ensureLayoutHints(cwd, hasSrc) {
+function ensureLayoutHints(cwd, hasSrc, ui = true) {
   const appDir = path.join(cwd, hasSrc ? "src/app" : "app");
   const globalsPath = path.join(appDir, "globals.css");
   fs.mkdirSync(appDir, { recursive: true });
   if (!fs.existsSync(globalsPath)) {
     fs.writeFileSync(
       globalsPath,
-      `@import "bootstrap/dist/css/bootstrap.min.css";\n@import "@seip/bootstrap-material/css/min";\n@import "../ui/theme.css";\n`,
+      ui
+        ? `@import "bootstrap/dist/css/bootstrap.min.css";\n@import "@seip/bootstrap-material/css/min";\n@import "../ui/theme.css";\n`
+        : "/* Estilos globales */\n",
       "utf8"
     );
     return { createdGlobals: true, path: path.relative(cwd, globalsPath).split(path.sep).join("/") };
@@ -267,13 +271,197 @@ description: >-
   return created;
 }
 
+const DEFAULT_SCRIPTS = { dev: "next dev", build: "next build", start: "next start" };
+
+/** Adds the Next.js scripts that are missing (never overwrites existing ones). */
+function ensurePackageScripts(cwd, { name, isNewProject }) {
+  const pkgPath = path.join(cwd, "package.json");
+  const pkg = readJson(pkgPath) || {};
+  const before = JSON.stringify(pkg);
+  if (!pkg.name || isNewProject) pkg.name = pkg.name || name;
+  if (isNewProject) {
+    if (!pkg.version) pkg.version = "0.1.0";
+    if (pkg.private === undefined) pkg.private = true;
+  }
+  pkg.scripts = pkg.scripts || {};
+  const added = [];
+  for (const [key, cmd] of Object.entries(DEFAULT_SCRIPTS)) {
+    if (!pkg.scripts[key]) {
+      pkg.scripts[key] = cmd;
+      added.push(key);
+    }
+  }
+  // Keep a readable key order: name, version, private, scripts first.
+  const ordered = {};
+  for (const k of ["name", "version", "private", "scripts"]) if (pkg[k] !== undefined) ordered[k] = pkg[k];
+  for (const [k, v] of Object.entries(pkg)) if (!(k in ordered)) ordered[k] = v;
+  const after = JSON.stringify(ordered);
+  if (after !== before) fs.writeFileSync(pkgPath, `${JSON.stringify(ordered, null, 2)}\n`, "utf8");
+  return { scriptsAdded: added, changed: after !== before };
+}
+
+/** jsconfig.json with the `@/*` alias create-next-app uses (skipped when a ts/jsconfig exists). */
+function ensureJsConfig(cwd, hasSrc) {
+  if (["jsconfig.json", "tsconfig.json"].some((f) => fs.existsSync(path.join(cwd, f)))) return false;
+  const config = { compilerOptions: { paths: { "@/*": [hasSrc ? "./src/*" : "./*"] } } };
+  fs.writeFileSync(path.join(cwd, "jsconfig.json"), `${JSON.stringify(config, null, 2)}\n`, "utf8");
+  return true;
+}
+
+/** Root layout + home page for folders that are not a Next.js app yet. */
+function createAppShell(cwd, hasSrc, uiDir, { title, auth, admin }) {
+  const appDir = path.join(cwd, hasSrc ? "src/app" : "app");
+  fs.mkdirSync(appDir, { recursive: true });
+  const created = [];
+  const hasFile = (base) => ["tsx", "jsx", "js"].some((ext) => fs.existsSync(path.join(appDir, `${base}.${ext}`)));
+
+  if (!hasFile("layout")) {
+    let uiImports = "";
+    let head = "";
+    let body = "{children}";
+    if (uiDir) {
+      let rel = path.relative(appDir, uiDir).split(path.sep).join("/");
+      if (!rel.startsWith(".")) rel = `./${rel}`;
+      uiImports = `import { UIProvider } from "${rel}/provider";\nimport { THEME_INIT_SCRIPT } from "${rel}/theme-toggle";\n`;
+      head = `
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+      </head>`;
+      body = "<UIProvider>{children}</UIProvider>";
+    }
+    const layout = `import "./globals.css";
+${uiImports}
+export const metadata = {
+  title: ${JSON.stringify(title)},
+  description: "Aplicación Next.js creada con @seip/nextjs",
+};
+
+export default function RootLayout({ children }) {
+  return (
+    <html lang="es" suppressHydrationWarning>${head}
+      <body>
+        ${body}
+      </body>
+    </html>
+  );
+}
+`;
+    fs.writeFileSync(path.join(appDir, "layout.js"), layout, "utf8");
+    created.push(path.relative(cwd, path.join(appDir, "layout.js")).split(path.sep).join("/"));
+  }
+
+  if (!hasFile("page")) {
+    const links = [];
+    if (auth) links.push(`        <Link className="btn btn-primary" href="/auth/login">Iniciar sesión</Link>`);
+    if (auth) links.push(`        <Link className="btn btn-outline-secondary" href="/auth/register">Crear cuenta</Link>`);
+    if (admin) links.push(`        <Link className="btn btn-outline-secondary" href="/admin">Panel admin</Link>`);
+    const page = `import Link from "next/link";
+
+export default function Home() {
+  return (
+    <main className="container py-5" style={{ maxWidth: "48rem" }}>
+      <h1 className="h3 fw-semibold mb-2">${title.replace(/[<>{}]/g, "")}</h1>
+      <p className="text-body-secondary mb-4">
+        Proyecto Next.js con @seip/nextjs y Bootstrap Material. Edita este archivo para empezar.
+      </p>${links.length ? `\n      <div className="d-flex flex-wrap gap-2">\n${links.join("\n")}\n      </div>` : ""}
+    </main>
+  );
+}
+`;
+    fs.writeFileSync(path.join(appDir, "page.js"), page, "utf8");
+    created.push(path.relative(cwd, path.join(appDir, "page.js")).split(path.sep).join("/"));
+  }
+  return created;
+}
+
+/**
+ * Resolves what `init` should do: from CLI flags, or by asking when running interactively.
+ * Returns null when the user cancels.
+ */
+async function resolveInitOptions(options, ctx, prompter, log) {
+  const { pkg, cwd, isNewProject, rootAppExists } = ctx;
+  const defaultName = options.name || pkg.name || path.basename(cwd);
+  const resolved = {
+    name: defaultName,
+    port: String(options.port || "3000"),
+    src: options.src ?? false,
+    ui: options.ui !== false,
+    auth: Boolean(options.auth),
+    admin: Boolean(options.admin),
+    adminUser: options.adminUser,
+    adminPassword: options.adminPassword,
+    twoFactor: options.twoFactor !== false,
+    seo: Boolean(options.seo),
+    desktop: Boolean(options.desktop),
+    agents: Boolean(options.agents),
+    // The library only installs when asked (`install: true`); the CLI passes it unless --no-install.
+    install: options.install === true,
+  };
+  if (!prompter.interactive) return resolved;
+
+  log(colors.bold.cyan("\n@seip/nextjs init — configuración del proyecto"));
+  log(colors.gray(isNewProject
+    ? "  Esta carpeta todavía no es un proyecto Next.js: se creará uno (package.json, layout, página e instalación).\n"
+    : "  Proyecto Next.js detectado: se agregarán las piezas que elijas.\n"));
+
+  resolved.name = await prompter.ask("Nombre del proyecto", defaultName);
+  resolved.port = await prompter.ask("Puerto local", resolved.port);
+  if (isNewProject && !rootAppExists && !fs.existsSync(path.join(cwd, "src"))) {
+    resolved.src = await prompter.confirm("¿Usar carpeta src/ (src/app, src/models...)?", false);
+  }
+  resolved.ui = await prompter.confirm("¿Incluir el UI Kit (Bootstrap 5.3 + Material)?", true);
+  resolved.auth = await prompter.confirm("¿Agregar Auth (login, registro, recuperar contraseña, 2FA y /dashboard)?", true);
+  resolved.admin = await prompter.confirm("¿Agregar Panel Admin (/admin: métricas, caché, logs y modelos)?", true);
+  if (resolved.admin) {
+    const email = await prompter.ask("  Email del administrador (vacío = crearlo después con `npx seip admin`)", "");
+    if (email) {
+      resolved.adminUser = email;
+      let password = "";
+      for (let i = 0; i < 3 && !password; i++) {
+        const first = await prompter.secret("  Contraseña (mínimo 8 caracteres)");
+        if (first.length < 8) {
+          log(colors.yellow("  La contraseña debe tener al menos 8 caracteres."));
+          continue;
+        }
+        const again = await prompter.secret("  Repite la contraseña");
+        if (again !== first) {
+          log(colors.yellow("  Las contraseñas no coinciden."));
+          continue;
+        }
+        password = first;
+      }
+      if (!password) {
+        log(colors.yellow("  Sin contraseña válida: el administrador se creará después con `npx seip admin`."));
+        resolved.adminUser = undefined;
+      } else {
+        resolved.adminPassword = password;
+        resolved.twoFactor = await prompter.confirm("  ¿Activar 2FA (TOTP) para el administrador? (muestra un QR)", true);
+      }
+    }
+  }
+  resolved.seo = await prompter.confirm("¿Agregar SEO (sitemap.xml y robots.txt)?", false);
+  resolved.desktop = await prompter.confirm("¿Agregar app de escritorio (Electron)?", false);
+  resolved.agents = await prompter.confirm("¿Agregar guías para agentes IA (AGENTS.md, CLAUDE.md y skills)?", true);
+  resolved.install = await prompter.confirm("¿Instalar dependencias ahora?", true);
+
+  const yesNo = (v) => (v ? colors.green("sí") : colors.gray("no"));
+  log(colors.bold("\nResumen:"));
+  log(`  Proyecto: ${colors.bold(sanitizeSlug(resolved.name))}  ·  Puerto: ${resolved.port}${isNewProject ? `  ·  src/: ${yesNo(resolved.src)}` : ""}`);
+  log(`  UI Kit: ${yesNo(resolved.ui)}  ·  Auth: ${yesNo(resolved.auth)}  ·  Admin: ${yesNo(resolved.admin)}${resolved.adminUser ? ` (${resolved.adminUser}, 2FA ${resolved.twoFactor ? "sí" : "no"})` : ""}`);
+  log(`  SEO: ${yesNo(resolved.seo)}  ·  Electron: ${yesNo(resolved.desktop)}  ·  Guías IA: ${yesNo(resolved.agents)}  ·  Instalar: ${yesNo(resolved.install)}\n`);
+  if (!(await prompter.confirm("¿Continuar?", true))) return null;
+  return resolved;
+}
+
 /**
  * Bootstraps a Next.js project for @seip/nextjs:
+ * - Turns an empty folder into a Next.js app (package.json scripts, jsconfig, layout, page, next/react install)
  * - Generates .env (with cryptographic JWT_SECRET) + .env.example + .gitignore rules
  * - Configures next.config with `output: "standalone"`
  * - Creates base structure (models/, services/, database/, logs/)
  * - Installs Bootstrap 5.3 + @seip/bootstrap-material UI kit (unless --no-ui)
- * - Optionally scaffolds Auth (--auth), Admin (--admin), SEO (--seo), and Desktop (--desktop)
+ * - Optionally scaffolds Auth (--auth), Admin (--admin), SEO (--seo), Desktop (--desktop) and AI guides (--agents)
+ * Interactive (`interactive: true` + TTY): asks for every option instead of reading flags.
  *
  * @param {Object} [options={}]
  */
@@ -283,14 +471,42 @@ export async function runInit(options = {}) {
   const force = Boolean(options.force);
 
   const pkg = readJson(path.join(cwd, "package.json")) || {};
-  const appName = sanitizeSlug(options.name || pkg.name || path.basename(cwd));
-  const port = String(options.port || "3000");
-  const hasSrc = fs.existsSync(path.join(cwd, "src"));
+  const pkgDeps = { ...pkg.dependencies, ...pkg.devDependencies };
+  const isNewProject = !pkgDeps.next;
+  const rootAppExists = fs.existsSync(path.join(cwd, "app"));
+
+  const prompter =
+    options.prompter ||
+    createPrompter({
+      // true: ask only in a real terminal; "always": ask even with piped stdin (scripts, CI recipes).
+      interactive: options.interactive === "always" ? true : options.interactive === true ? undefined : false,
+      input: options.input,
+      output: options.output,
+    });
+  let opts;
+  try {
+    opts = await resolveInitOptions(options, { pkg, cwd, isNewProject, rootAppExists }, prompter, log);
+  } finally {
+    if (!options.prompter) prompter.close();
+  }
+  if (!opts) {
+    log(colors.yellow("\n[INFO] init cancelado: no se modificó nada.\n"));
+    return { aborted: true };
+  }
+
+  const appName = sanitizeSlug(opts.name);
+  const port = opts.port;
+  if (isNewProject && opts.src && !rootAppExists) fs.mkdirSync(path.join(cwd, "src", "app"), { recursive: true });
+  const hasSrc = fs.existsSync(path.join(cwd, "src")) && !rootAppExists;
   const baseRoot = hasSrc ? path.join(cwd, "src") : cwd;
 
   log(colors.bold.cyan("\n============================================================="));
   log(colors.bold.cyan(` @seip/nextjs init — ${appName}`));
   log(colors.bold.cyan("=============================================================\n"));
+
+  // 0. package.json scripts (+ Next.js project files for empty folders)
+  const pkgResult = ensurePackageScripts(cwd, { name: appName, isNewProject });
+  const jsconfigCreated = isNewProject ? ensureJsConfig(cwd, hasSrc) : false;
 
   // 1. Folders
   const dirsToCreate = [
@@ -304,6 +520,7 @@ export async function runInit(options = {}) {
   // 2. .env, .env.example, .gitignore
   const envResult = ensureEnvFile(cwd, appName, port, force);
   const gitignoreUpdated = ensureGitignore(cwd, [
+    ...(isNewProject ? ["node_modules/", ".next/", "out/", "next-env.d.ts"] : []),
     ".env",
     ".env.local",
     ".env.production.local",
@@ -318,37 +535,50 @@ export async function runInit(options = {}) {
 
   // 3. next.config & globals.css
   const nextCfg = ensureNextConfig(cwd);
-  const globals = ensureLayoutHints(cwd, hasSrc);
+  const globals = ensureLayoutHints(cwd, hasSrc, opts.ui);
 
   // 4. UI kit (Bootstrap 5.3 + @seip/bootstrap-material)
   let uiResult = null;
   let layoutResult = null;
-  if (options.ui !== false) {
+  if (opts.ui) {
     uiResult = makeUi([], { cwd, force, silent: true });
     layoutResult = ensureRootLayout(cwd, hasSrc, uiResult.dir);
   }
 
+  // Root layout + home page when the folder had no Next.js app yet
+  let shellFiles = [];
+  if (isNewProject || layoutResult?.status === "missing") {
+    shellFiles = createAppShell(cwd, hasSrc, uiResult?.dir || null, {
+      title: String(opts.name || appName),
+      auth: opts.auth,
+      admin: opts.admin,
+    });
+    if (shellFiles.some((f) => /\/layout\.js$/.test(f)) && layoutResult?.status === "missing") {
+      layoutResult = { status: "created", file: shellFiles.find((f) => /\/layout\.js$/.test(f)) };
+    }
+  }
+
   // 5. Optional scaffolds
   let authResult = null;
-  if (options.auth) {
+  if (opts.auth) {
     authResult = await makeAuth({ cwd, force, silent: true, db: options.db });
   }
 
   let adminResult = null;
-  if (options.admin) {
+  if (opts.admin) {
     adminResult = await setupAdmin({
       cwd,
       force,
       silent: true,
-      user: options.adminUser,
-      password: options.adminPassword,
-      twoFactor: options.twoFactor !== false,
+      user: opts.adminUser,
+      password: opts.adminPassword,
+      twoFactor: opts.twoFactor,
       db: options.db,
     });
   }
 
   let seoCreated = false;
-  if (options.seo) {
+  if (opts.seo) {
     const prevCwd = process.cwd();
     try {
       process.chdir(cwd);
@@ -360,20 +590,25 @@ export async function runInit(options = {}) {
   }
 
   let desktopCreated = false;
-  if (options.desktop) {
+  if (opts.desktop) {
     makeDesktop({ cwd, silent: true });
     desktopCreated = true;
   }
 
   let agentFiles = [];
-  if (options.agents) {
+  if (opts.agents) {
     agentFiles = ensureAgentGuides(cwd, appName, hasSrc, force);
   }
 
   // 6. Summary
+  const relPosix = (p) => path.relative(cwd, p).split(path.sep).join("/");
+  if (pkgResult.scriptsAdded.length > 0) {
+    log(colors.green(`  [OK] package.json: scripts ${pkgResult.scriptsAdded.map((s) => `"${s}"`).join(", ")} agregados`));
+  }
+  if (jsconfigCreated) log(colors.green("  [OK] jsconfig.json con alias @/*"));
+  if (shellFiles.length > 0) log(colors.green(`  [OK] App Router: ${shellFiles.join(", ")}`));
   log(colors.green(`  [OK] Entorno: ${envResult.created ? ".env creado con JWT_SECRET seguro" : envResult.updatedSecret ? ".env actualizado con JWT_SECRET" : ".env existente verificado"} (+ .env.example)`));
   log(colors.green(`  [OK] Next config: ${nextCfg.file} (${nextCfg.status})`));
-  const relPosix = (p) => path.relative(cwd, p).split(path.sep).join("/");
   log(colors.green(`  [OK] Carpetas base: ${relPosix(path.join(baseRoot, "models"))}, ${relPosix(path.join(baseRoot, "services"))}, database/, logs/`));
   if (gitignoreUpdated) log(colors.green("  [OK] .gitignore actualizado (.env, database/*.db, database/backups/, logs/, deploy/)"));
   if (uiResult) log(colors.green(`  [OK] UI Kit Bootstrap Material copiado en ${relPosix(uiResult.dir)} (${uiResult.copied.length} archivos)`));
@@ -382,46 +617,71 @@ export async function runInit(options = {}) {
   }
   if (authResult) log(colors.green(`  [OK] Auth instalado (/auth/* + /dashboard/* + proxy.${authResult.proxyExt || "js"})`));
   if (adminResult) log(colors.green("  [OK] Panel Admin instalado (/admin + métricas + caché + logs)"));
+  if (adminResult?.admin) {
+    log(colors.green(`  [OK] Administrador: ${adminResult.admin.email} (2FA: ${adminResult.otp?.enabled ? "activo" : "inactivo"})`));
+  }
   if (seoCreated) log(colors.green("  [OK] SEO (sitemap.xml + robots.txt) generado"));
   if (desktopCreated) log(colors.green("  [OK] Desktop (Electron + route sync) generado en desktop/"));
   if (agentFiles.length > 0) log(colors.green(`  [OK] Guías IA creadas: ${agentFiles.join(", ")}`));
 
   if (layoutResult?.status === "patched") log(colors.green(`  [OK] Layout: ${layoutResult.file} con <UIProvider> + THEME_INIT_SCRIPT`));
 
+  // The admin's 2FA QR and recovery codes are shown only once: never hide them behind `silent`.
+  if (!options.silent && adminResult?.otp?.enabled && adminResult.otp.recoveryCodes) {
+    log(colors.bold.cyan("\nEscanea este código QR con Google Authenticator / Authy:\n"));
+    log(Otp.toTerminal(adminResult.otp.uri));
+    log(colors.white(`\n  Secreto manual (Base32): ${colors.bold.yellow(adminResult.otp.secret)}`));
+    log(colors.bold.yellow("\n  Códigos de recuperación (guárdalos, se muestran una sola vez):"));
+    log(colors.white(`  ${adminResult.otp.recoveryCodes.join("   ")}`));
+  }
+
+  // 7. Dependencies: Next.js itself for new projects + the UI packages imported by globals.css
   const deps = { ...pkg.dependencies, ...pkg.devDependencies };
   let missingPkgs = [];
-  if (options.ui !== false) {
-    // globals.css imports these packages: without them `next build` fails with "Module not found".
+  if (isNewProject) {
+    for (const name of ["next", "react", "react-dom"]) if (!deps[name]) missingPkgs.push(name);
+  }
+  // globals.css imports these packages: without them `next build` fails with "Module not found".
+  if (opts.ui) {
     if (!deps.bootstrap) missingPkgs.push("bootstrap");
     if (!deps["@seip/bootstrap-material"]) missingPkgs.push("@seip/bootstrap-material");
-    if (missingPkgs.length > 0 && options.install === true) {
-      if (installPackages(cwd, missingPkgs, log)) {
-        log(colors.green(`  [OK] Dependencias UI instaladas: ${missingPkgs.join(", ")}`));
-        missingPkgs = [];
-      } else {
-        log(colors.red("  [ERROR] No se pudieron instalar las dependencias UI automáticamente."));
-      }
+  }
+  if (missingPkgs.length > 0 && opts.install) {
+    const run = options.installRunner || installPackages;
+    if (run(cwd, missingPkgs, log)) {
+      log(colors.green(`  [OK] Dependencias instaladas: ${missingPkgs.join(", ")}`));
+      missingPkgs = [];
+    } else {
+      log(colors.red("  [ERROR] No se pudieron instalar las dependencias automáticamente."));
     }
   }
 
   log(colors.bold("\nSiguientes pasos:"));
   let nextStep = 1;
   if (missingPkgs.length > 0) {
-    log(colors.yellow(`  ${nextStep++}. Instala Bootstrap Material (requerido para compilar globals.css):`));
+    log(colors.yellow(`  ${nextStep++}. Instala las dependencias (requeridas para compilar):`));
     log(colors.white(`     npm install ${missingPkgs.join(" ")}`));
   }
-  if (layoutResult && layoutResult.status !== "patched" && layoutResult.status !== "already") {
+  if (layoutResult && !["patched", "already", "created"].includes(layoutResult.status)) {
     log(colors.white(`  ${nextStep++}. En app/layout.js importa globals.css y envuelve con <UIProvider> + THEME_INIT_SCRIPT.`));
   }
+  if (opts.admin && !adminResult?.admin) {
+    log(colors.white(`  ${nextStep++}. Crea el administrador: npx seip admin --user "admin@ejemplo.com" --password "..."`));
+  }
+  log(colors.white(`  ${nextStep++}. Inicia el servidor: npm run dev  →  http://localhost:${port}`));
   log(colors.white(`  ${nextStep}. Comandos útiles:`));
-  log(colors.gray("     npx seip make:auth          # /auth/* + /dashboard/* + 2FA"));
-  log(colors.gray("     npx seip admin --user ...   # Panel /admin con 2FA QR en terminal"));
   log(colors.gray("     npx seip make:model Product # Modelo ORM + migración automática"));
+  log(colors.gray("     npx seip make:crud Product --auth # CRUD protegido"));
   log(colors.gray("     npx seip deploy             # Build versionado + deploy SSH/SCP a VPS"));
   log(colors.gray("     npx seip doctor             # Verificar salud del proyecto\n"));
 
   return {
     appName,
+    newProject: isNewProject,
+    options: { ...opts, adminPassword: undefined },
+    packageJson: pkgResult,
+    jsconfigCreated,
+    shellFiles,
     env: envResult,
     nextConfig: nextCfg,
     globals,
