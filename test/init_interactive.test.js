@@ -167,7 +167,8 @@ test("dashboard uses a sidebar shell, profile inputs are material and admin date
   assert.match(layout, /import DashboardShell from "\.\/dashboard-shell"/);
   const shell = read("templates/auth/dashboard-shell.jsx");
   assert.match(shell, /export const DASHBOARD_NAV = \[/);
-  assert.match(shell, /seip-admin-sidebar/);
+  assert.doesNotMatch(shell, /seip-admin-sidebar|d-lg-none/, "barra y drawer en todos los tamaños");
+  assert.match(shell, /mdl-appbar/);
   assert.match(shell, /<Drawer/);
   assert.match(read("core/cli/auth.js"), /\["dashboard-shell\.jsx", path\.join\(appDir, "dashboard", "dashboard-shell\.jsx"\)\]/);
 
@@ -175,6 +176,8 @@ test("dashboard uses a sidebar shell, profile inputs are material and admin date
   const inputs = profile.match(/<Input\b[\s\S]*?\/>/g) || [];
   assert.ok(inputs.length >= 6);
   for (const input of inputs) assert.match(input, /\bmaterial\b/, input);
+  assert.match(profile, /variant="flat" loading=\{disablePending\}/);
+  assert.doesNotMatch(profile, /variant="(accent|secondary|danger|outline)"/);
 
   for (const f of ["metrics-dashboard.jsx", "logs-viewer.jsx", "model-table.jsx"]) {
     const src = read(`templates/admin/${f}`);
