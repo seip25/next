@@ -1,7 +1,24 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { Badge, Button, Card, CardBody, CardHeader, Input, StatCard, cn } from "{{UI_IMPORT}}";
+
+const subscribeNoop = () => () => {};
+
+/**
+ * Local date/time text without hydration mismatches: the server (and the first client render)
+ * print a fixed UTC format; after hydration the browser's own locale and time zone are used.
+ */
+function LocalDate({ value, mode = "datetime" }) {
+  const hydrated = useSyncExternalStore(subscribeNoop, () => true, () => false);
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return String(value ?? "");
+  if (!hydrated) {
+    const iso = date.toISOString();
+    return mode === "time" ? iso.slice(11, 19) : `${iso.slice(0, 10)} ${iso.slice(11, 19)}`;
+  }
+  return mode === "time" ? date.toLocaleTimeString() : date.toLocaleString();
+}
 
 function formatBytes(bytes) {
   if (bytes === null || bytes === undefined || !Number.isFinite(Number(bytes))) return "n/a";
@@ -200,7 +217,7 @@ export function MetricsDashboard({
           </Badge>
           {metrics?.timestamp && (
             <span className="small seip-tabular text-body-secondary">
-              Actualizado: {new Date(metrics.timestamp).toLocaleTimeString()}
+              Actualizado: <LocalDate value={metrics.timestamp} mode="time" />
             </span>
           )}
         </div>

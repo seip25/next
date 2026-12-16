@@ -2008,6 +2008,7 @@ Crea (auto-detectando `src/` o raíz, JS o TypeScript, con diseño Material Boot
 - Modelo `models/user.js` (con campos 2FA TOTP y tokens de recuperación) y tabla `users`.
 - `actions/auth.js` (`register`, `login`, `verifyLoginOtp`, `forgotPassword`, `resetPassword`, `updateProfile`, `changePassword`, `beginTwoFactorSetup`, `confirmTwoFactorSetup`, `disableTwoFactor`, `logout`).
 - Layouts dedicados con `robots: { index: false, follow: false }` en `/auth/layout.jsx` y `/dashboard/layout.jsx` (AppBar con línea de acento pink `--mdl-accent`).
+- `/dashboard` usa un menú lateral (`dashboard/dashboard-shell.jsx`) como el del Panel Admin, que en móvil se abre como drawer. Para agregar links edita el arreglo `DASHBOARD_NAV`: `{ href: "/dashboard/orders", label: "Pedidos", icon: "list" }` (opcional `exact` y `roles`).
 - Páginas listas en `/auth/login`, `/auth/register`, `/auth/forgot-password`, `/auth/reset-password`, `/dashboard` y `/dashboard/profile` (incluyendo QR SVG TOTP y códigos de recuperación).
 - `proxy.js` (o `proxy.ts` si existe `tsconfig.json`) protegiendo `/dashboard/:path*` y `/admin/:path*` con `Auth.handleProxy`.
 

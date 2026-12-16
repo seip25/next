@@ -86,6 +86,7 @@ export function ProfileClient({ initialUser }) {
 
           <form action={profileAction} className="d-flex flex-column gap-3">
             <Input
+              material
               name="name"
               label="Nombre"
               value={name}
@@ -94,13 +95,14 @@ export function ProfileClient({ initialUser }) {
               required
             />
             <Input
+              material
               name="emailDisplay"
               label="Correo electrónico"
               value={initialUser?.email || ""}
               disabled
             />
             <div>
-              <Button type="submit" loading={profilePending} disabled={isExternalProvider}>
+              <Button type="submit" variant="accent" loading={profilePending} disabled={isExternalProvider}>
                 Guardar cambios
               </Button>
             </div>
@@ -174,9 +176,9 @@ export function ProfileClient({ initialUser }) {
               <form action={confirmAction} className="d-flex flex-column gap-3">
                 <input type="hidden" name="setupToken" value={setupData.setupToken} />
                 <Input
+                  material
                   name="code"
                   label="2. Código de verificación (6 dígitos)"
-                  placeholder="123456"
                   autoComplete="one-time-code"
                   error={errorFor(confirmState?.errors, "code")}
                   required
@@ -196,10 +198,10 @@ export function ProfileClient({ initialUser }) {
           {otpEnabled && (
             <form action={disableAction} className="d-flex flex-column gap-3">
               <Input
+                material
                 name="password"
                 type="password"
                 label="Contraseña actual para desactivar 2FA"
-                placeholder="••••••••"
                 autoComplete="current-password"
                 error={errorFor(disableState?.errors, "password")}
                 required
@@ -226,6 +228,7 @@ export function ProfileClient({ initialUser }) {
 
           <form action={pwdAction} className="d-flex flex-column gap-3">
             <Input
+              material
               name="currentPassword"
               type="password"
               label="Contraseña actual"
@@ -234,6 +237,7 @@ export function ProfileClient({ initialUser }) {
               required
             />
             <Input
+              material
               name="newPassword"
               type="password"
               label="Nueva contraseña"

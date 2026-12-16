@@ -158,3 +158,27 @@ test("prompter: defaults when not interactive, retries invalid yes/no", async ()
   assert.equal(await p.ask("Nombre", "def"), "hola");
   p.close();
 });
+
+test("dashboard uses a sidebar shell, profile inputs are material and admin dates are hydration-safe", () => {
+  const root = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1")), "..");
+  const read = (rel) => fs.readFileSync(path.join(root, rel), "utf8");
+
+  const layout = read("templates/auth/dashboard-layout.jsx");
+  assert.match(layout, /import DashboardShell from "\.\/dashboard-shell"/);
+  const shell = read("templates/auth/dashboard-shell.jsx");
+  assert.match(shell, /export const DASHBOARD_NAV = \[/);
+  assert.match(shell, /seip-admin-sidebar/);
+  assert.match(shell, /<Drawer/);
+  assert.match(read("core/cli/auth.js"), /\["dashboard-shell\.jsx", path\.join\(appDir, "dashboard", "dashboard-shell\.jsx"\)\]/);
+
+  const profile = read("templates/auth/profile-client.jsx");
+  const inputs = profile.match(/<Input\b[\s\S]*?\/>/g) || [];
+  assert.ok(inputs.length >= 6);
+  for (const input of inputs) assert.match(input, /\bmaterial\b/, input);
+
+  for (const f of ["metrics-dashboard.jsx", "logs-viewer.jsx", "model-table.jsx"]) {
+    const src = read(`templates/admin/${f}`);
+    assert.match(src, /function LocalDate/, f);
+    assert.doesNotMatch(src.replace(/function LocalDate[\s\S]*?\n}\n/, ""), /toLocale(Time|Date)?String\(/, f);
+  }
+});

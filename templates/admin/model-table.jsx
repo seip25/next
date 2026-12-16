@@ -1,7 +1,24 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 import { Badge, DataTable } from "{{UI_IMPORT}}";
+
+const subscribeNoop = () => () => {};
+
+/**
+ * Local date/time text without hydration mismatches: the server (and the first client render)
+ * print a fixed UTC format; after hydration the browser's own locale and time zone are used.
+ */
+function LocalDate({ value, mode = "datetime" }) {
+  const hydrated = useSyncExternalStore(subscribeNoop, () => true, () => false);
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return String(value ?? "");
+  if (!hydrated) {
+    const iso = date.toISOString();
+    return mode === "time" ? iso.slice(11, 19) : `${iso.slice(0, 10)} ${iso.slice(11, 19)}`;
+  }
+  return mode === "time" ? date.toLocaleTimeString() : date.toLocaleString();
+}
 
 function formatCellValue(col, value) {
   if (value === null || value === undefined || value === "") {
@@ -25,7 +42,11 @@ function formatCellValue(col, value) {
   if (col.type === "datetime" || col.type === "date" || col.type === "timestamp") {
     const parsed = new Date(value);
     if (!Number.isNaN(parsed.getTime())) {
-      return <span className="seip-tabular small text-body-secondary">{parsed.toLocaleString()}</span>;
+      return (
+        <span className="seip-tabular small text-body-secondary">
+          <LocalDate value={parsed} />
+        </span>
+      );
     }
   }
 
