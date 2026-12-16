@@ -306,7 +306,7 @@ export function DataTable({
     return (
       <div className={cn("d-flex flex-wrap align-items-center gap-1", forceButtons ? "justify-content-start" : "justify-content-end")}>
         {list.map((a) => {
-          const variant = a.variant || (a.danger ? "danger-ghost" : "outline");
+          const variant = a.variant || (a.danger ? "danger-ghost" : "flat-primary");
           const cls = buttonClasses({ variant, size: iconsOnly && a.icon ? "icon-sm" : "xs" });
           const content = iconsOnly && a.icon ? a.icon : <>{a.icon}{a.label}</>;
           const disabled = a.disabled?.(row);
@@ -382,6 +382,7 @@ export function DataTable({
               <Input
                 type="search"
                 size="sm"
+                className="mb-0"
                 aria-label={labels.search}
                 placeholder={labels.search}
                 value={searchInput}
@@ -399,6 +400,7 @@ export function DataTable({
               <div key={col.key} style={{ minWidth: "11rem" }}>
                 <Input
                   size="sm"
+                  className="mb-0"
                   aria-label={col.filter.label || col.header}
                   placeholder={col.filter.label || (typeof col.header === "string" ? col.header : col.key)}
                   value={query.filters?.[col.key] ?? ""}

@@ -191,6 +191,7 @@ dialog.seip-drawer {
 dialog.seip-drawer-right {
   margin: 0 0 0 auto;
   height: 100dvh;
+  max-height: 100dvh;
   width: min(100vw, 24rem);
 }
 dialog.seip-drawer-right[open] { animation: seip-slide-left 220ms ease-out; }
@@ -198,6 +199,7 @@ dialog.seip-drawer-right[open] { animation: seip-slide-left 220ms ease-out; }
 dialog.seip-drawer-left {
   margin: 0 auto 0 0;
   height: 100dvh;
+  max-height: 100dvh;
   width: min(100vw, 22rem);
 }
 dialog.seip-drawer-left[open] { animation: seip-slide-right 220ms ease-out; }
@@ -568,6 +570,49 @@ dialog.seip-command[open] { animation: seip-pop-in 180ms cubic-bezier(0.2, 0.9, 
 }
 .seip-input-has-left { padding-inline-start: 2.35rem !important; }
 .seip-input-has-right { padding-inline-end: 2.35rem !important; }
+
+/* Material (.mdl-textfield) enhancements: compact no-label search/filter + left/right icons */
+.mdl-textfield.seip-mdl-nolabel {
+  padding-top: 0;
+}
+.mdl-textfield.seip-mdl-nolabel .form-control {
+  min-height: 36px;
+}
+.mdl-textfield.seip-mdl-nolabel .form-control.form-control-sm {
+  min-height: 34px;
+}
+.mdl-textfield.seip-mdl-nolabel .mdl-bar {
+  bottom: 0;
+}
+.mdl-textfield.seip-mdl-has-left .form-control {
+  padding-inline-start: 2rem;
+}
+.mdl-textfield.seip-mdl-has-left .mdl-label {
+  inset-inline-start: 2rem;
+}
+.mdl-textfield.seip-mdl-has-right .form-control {
+  padding-inline-end: 2.25rem;
+}
+.seip-mdl-icon-left,
+.seip-mdl-icon-right {
+  position: absolute;
+  bottom: 0.45rem;
+  display: flex;
+  align-items: center;
+  color: var(--mdl-text-secondary, var(--bs-secondary-color));
+  z-index: 2;
+}
+.seip-mdl-icon-left {
+  inset-inline-start: 0.15rem;
+  pointer-events: none;
+}
+.seip-mdl-icon-right {
+  inset-inline-end: 0.15rem;
+}
+.mdl-textfield.seip-mdl-nolabel .seip-mdl-icon-left,
+.mdl-textfield.seip-mdl-nolabel .seip-mdl-icon-right {
+  bottom: 0.5rem;
+}
 
 /* Keyframes */
 @keyframes seip-pop-in {

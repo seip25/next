@@ -67,6 +67,15 @@ function formatLabel(key) {
   return cleaned ? cleaned.charAt(0).toUpperCase() + cleaned.slice(1) : key;
 }
 
+function singularizeLabel(label) {
+  const raw = String(label || "").trim();
+  if (!raw) return "Registro";
+  if (/ies$/i.test(raw) && raw.length > 4) return raw.slice(0, -3) + "y";
+  if (/(?:status|datos|news|series)$/i.test(raw)) return raw;
+  if (/s$/i.test(raw) && !/ss$/i.test(raw) && raw.length > 3) return raw.slice(0, -1);
+  return raw;
+}
+
 async function resolveTargetModel(cwd, target) {
   const { modelsDir } = detectProjectDirs(cwd);
   const needle = String(target || "").trim().toLowerCase();
@@ -223,11 +232,12 @@ export const deleteItemAction = safeAction(
 }
 
 function buildFormFile({ uiImport, primaryKey, fields, label, routePath }) {
+  const singular = singularizeLabel(label);
   return `"use client";
 
 import { useActionState, useState } from "react";
 import Link from "next/link";
-import { Alert, Button, Card, CardBody, CardHeader, Checkbox, Input, Select, Textarea, errorFor } from ${JSON.stringify(uiImport)};
+import { Alert, Button, Card, CardBody, CardHeader, Checkbox, Input, Select, Textarea, buttonClasses, errorFor } from ${JSON.stringify(uiImport)};
 import { createItemAction, updateItemAction } from "./actions";
 
 const FIELDS = ${JSON.stringify(fields, null, 2)};
@@ -265,11 +275,19 @@ export function CrudForm({ mode = "create", initialValues = {} }) {
   };
 
   return (
-    <Card className="mx-auto" style={{ maxWidth: "42rem" }}>
-      <CardHeader
-        title={isEdit ? ${JSON.stringify(`Editar ${label}`)} : ${JSON.stringify(`Nuevo ${label}`)}}
-        description={isEdit ? "Modifica los campos necesarios y guarda los cambios" : "Completa los datos para crear el registro"}
-      />
+    <div className="mx-auto d-flex flex-column gap-3" style={{ maxWidth: "42rem" }}>
+      <nav aria-label="Breadcrumb" className="small text-body-secondary">
+        <Link href={${JSON.stringify(routePath)}} className="text-decoration-none">
+          ${label}
+        </Link>
+        <span className="mx-2">/</span>
+        <span>{isEdit ? "Editar" : "Nuevo"}</span>
+      </nav>
+      <Card>
+        <CardHeader
+          title={isEdit ? ${JSON.stringify(`Editar ${singular}`)} : ${JSON.stringify(`Nuevo ${singular}`)}}
+          description={isEdit ? "Modifica los campos necesarios y guarda los cambios" : "Completa los datos para crear el registro"}
+        />
       <CardBody>
         <form action={formAction} className="d-flex flex-column gap-3">
           {isEdit && initialValues?.[${JSON.stringify(primaryKey)}] !== undefined && (
@@ -356,8 +374,8 @@ export function CrudForm({ mode = "create", initialValues = {} }) {
           })}
 
           <div className="d-flex flex-wrap align-items-center justify-content-end gap-2 pt-2">
-            <Link href={${JSON.stringify(routePath)}}>
-              <Button type="button" variant="outline">Cancelar</Button>
+            <Link href={${JSON.stringify(routePath)}} className={buttonClasses({ variant: "flat" })}>
+              Cancelar
             </Link>
             <Button type="submit" loading={pending}>
               {isEdit ? "Guardar cambios" : "Crear registro"}
@@ -366,6 +384,7 @@ export function CrudForm({ mode = "create", initialValues = {} }) {
         </form>
       </CardBody>
     </Card>
+    </div>
   );
 }
 
@@ -376,12 +395,24 @@ export default CrudForm;
 function buildTableFile({ uiImport, primaryKey, columns, routePath }) {
   return `"use client";
 
-import { useMemo } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { Badge, DataTable } from ${JSON.stringify(uiImport)};
 import { deleteItemAction } from "./actions";
 
 const COLUMNS = ${JSON.stringify(columns, null, 2)};
+const subscribeNoop = () => () => {};
+
+function LocalDate({ value }) {
+  const hydrated = useSyncExternalStore(subscribeNoop, () => true, () => false);
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return String(value ?? "");
+  if (!hydrated) {
+    const iso = d.toISOString();
+    return \`\${iso.slice(0, 10)} \${iso.slice(11, 19)}\`;
+  }
+  return d.toLocaleString();
+}
 
 function formatCell(col, value) {
   if (value === null || value === undefined || value === "") {
@@ -394,7 +425,7 @@ function formatCell(col, value) {
   if (col.type === "datetime" || col.type === "date" || col.type === "timestamp") {
     const d = new Date(value);
     if (!Number.isNaN(d.getTime())) {
-      return <span className="seip-tabular small text-body-secondary">{d.toLocaleString()}</span>;
+      return <span className="seip-tabular small text-body-secondary"><LocalDate value={d} /></span>;
     }
   }
   return String(value);
@@ -423,6 +454,12 @@ export function CrudTable({ rows = [] }) {
       {
         label: "Eliminar",
         danger: true,
+        confirm: {
+          title: "¿Eliminar registro?",
+          description: "Esta acción no se puede deshacer.",
+          confirmText: "Eliminar",
+          danger: true,
+        },
         onClick: async (row) => {
           const res = await deleteItemAction({ ${primaryKey}: row[${JSON.stringify(primaryKey)}] });
           router.refresh();
@@ -452,17 +489,21 @@ export default CrudTable;
 }
 
 function buildListPageFile({ modelImportStmt, uiImport, label, routePath, primaryKey, needsAuth }) {
+  const singular = singularizeLabel(label);
+  const backLink = needsAuth
+    ? `\n        <Link href="/dashboard" className="small text-decoration-none text-body-secondary d-inline-flex align-items-center gap-1 mb-1"><span className="material-icons" style={{ fontSize: 16 }} aria-hidden="true">arrow_back</span><span>Volver al panel</span></Link>`
+    : "";
   return `import { Suspense } from "react";
 import Link from "next/link";
 import { connection } from "next/server";
-import { Button } from ${JSON.stringify(uiImport)};
+import { buttonClasses } from ${JSON.stringify(uiImport)};
 ${modelImportStmt}
 import CrudTable from "./table";${needsAuth ? `\nimport { requireCrudSession } from "./require-session";` : ""}
 
 // Rendered per request (connection()) inside <Suspense>: works with and without \`cacheComponents\`.
 export default function CrudListPage() {
   return (
-    <Suspense fallback={<div className="container py-5 text-center small text-body-secondary">Cargando…</div>}>
+    <Suspense fallback={<div className="container py-4" style={{ maxWidth: "72rem" }}><div className="seip-skeleton" style={{ height: "14rem" }} /></div>}>
       <CrudListContent />
     </Suspense>
   );
@@ -476,12 +517,13 @@ async function CrudListContent() {
   return (
     <div className="container py-4 d-flex flex-column gap-4" style={{ maxWidth: "72rem" }}>
       <div className="d-flex flex-wrap align-items-center justify-content-between gap-3">
-        <div>
+        <div>${backLink}
           <h1 className="h4 mb-1 fw-semibold">${label}</h1>
           <p className="mb-0 small text-body-secondary">Listado y gestión de registros</p>
         </div>
-        <Link href="${routePath}/new">
-          <Button>Nuevo ${label}</Button>
+        <Link href="${routePath}/new" className={buttonClasses({ variant: "primary" })}>
+          <span className="material-icons" style={{ fontSize: 18 }} aria-hidden="true">add</span>
+          <span>Nuevo ${singular}</span>
         </Link>
       </div>
 
@@ -518,7 +560,7 @@ import CrudForm from "../form";
 // Session is checked inside <Suspense> (cookies are request data): works with and without \`cacheComponents\`.
 export default function NewItemPage() {
   return (
-    <Suspense fallback={<div className="container py-5 text-center small text-body-secondary">Cargando…</div>}>
+    <Suspense fallback={<div className="container py-4" style={{ maxWidth: "56rem" }}><div className="seip-skeleton" style={{ height: "16rem" }} /></div>}>
       <NewItemContent />
     </Suspense>
   );
@@ -559,7 +601,7 @@ import CrudForm from "../../form";${needsAuth ? `\nimport { requireCrudSession }
 // Rendered per request (connection()) inside <Suspense>: works with and without \`cacheComponents\`.
 export default function EditItemPage({ params }) {
   return (
-    <Suspense fallback={<div className="container py-5 text-center small text-body-secondary">Cargando…</div>}>
+    <Suspense fallback={<div className="container py-4" style={{ maxWidth: "56rem" }}><div className="seip-skeleton" style={{ height: "16rem" }} /></div>}>
       <EditItemContent params={params} />
     </Suspense>
   );

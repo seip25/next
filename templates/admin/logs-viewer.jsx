@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
-import { Alert, Badge, Button, Card, CardBody, CardHeader, Input, Select } from "{{UI_IMPORT}}";
+import { Alert, Badge, Button, Card, CardBody, CardHeader, Input, Select, useConfirmOptional } from "{{UI_IMPORT}}";
 
 const subscribeNoop = () => () => {};
 
@@ -51,6 +51,7 @@ export function LogsViewer({ initialLogs }) {
   const [loading, setLoading] = useState(false);
   const [clearing, setClearing] = useState(false);
   const [feedback, setFeedback] = useState(null);
+  const confirm = useConfirmOptional();
 
   const fetchLogs = useCallback(
     async (overrides = {}) => {
@@ -82,6 +83,17 @@ export function LogsViewer({ initialLogs }) {
   );
 
   const handleClear = async (clearAll = false) => {
+    const ok = confirm
+      ? await confirm({
+          title: "¿Eliminar archivos de log?",
+          description: clearAll
+            ? "Se eliminarán todos los archivos de log del servidor. Esta acción no se puede deshacer."
+            : "Se eliminarán los archivos de log que coinciden con el filtro actual.",
+          confirmText: "Eliminar",
+          danger: true,
+        })
+      : window.confirm("¿Eliminar los archivos de log seleccionados?");
+    if (!ok) return;
     setClearing(true);
     setFeedback(null);
     try {
@@ -143,6 +155,9 @@ export function LogsViewer({ initialLogs }) {
     { value: "audit", label: "Audit" },
   ];
 
+  const hasFilters = Boolean(date || type || level || search);
+  const safeLogDir = logs.logDir ? logs.logDir.split(/[/\\]/).filter(Boolean).pop() || "logs" : "logs";
+
   return (
     <div className="d-flex flex-column gap-4">
       {feedback && <Alert tone={feedback.tone} title={feedback.message} />}
@@ -150,7 +165,7 @@ export function LogsViewer({ initialLogs }) {
       <Card>
         <CardHeader
           title="Filtros y archivos de log"
-          description={`Directorio: ${logs.logDir || "logs"} · ${logs.total || 0} entradas`}
+          description={`Carpeta ${safeLogDir}/ · ${logs.total || 0} entradas`}
         />
         <CardBody className="d-flex flex-column gap-3">
           <div className="row g-2 align-items-end">
@@ -196,6 +211,7 @@ export function LogsViewer({ initialLogs }) {
             <div className="col-12 col-md">
               <Input
                 size="sm"
+                className="mb-0"
                 aria-label="Buscar en logs"
                 placeholder="Buscar mensaje o stack..."
                 value={search}
@@ -205,12 +221,27 @@ export function LogsViewer({ initialLogs }) {
                 }}
               />
             </div>
-            <div className="col-12 col-md-auto d-flex flex-wrap gap-2">
-              <Button variant="secondary" size="sm" loading={loading} onClick={() => fetchLogs()}>
+            <div className="col-12 col-md-auto d-flex flex-wrap align-items-center gap-2">
+              <Button variant="tonal" size="sm" loading={loading} onClick={() => fetchLogs()}>
                 Filtrar
               </Button>
-              <Button variant="danger" size="sm" loading={clearing} onClick={() => handleClear(true)}>
-                Limpiar todo
+              {hasFilters && (
+                <Button
+                  variant="flat"
+                  size="sm"
+                  onClick={() => {
+                    setDate("");
+                    setType("");
+                    setLevel("");
+                    setSearch("");
+                    fetchLogs({ date: "", type: "", level: "", search: "" });
+                  }}
+                >
+                  Limpiar filtros
+                </Button>
+              )}
+              <Button variant="danger-outline" size="sm" loading={clearing} onClick={() => handleClear(true)}>
+                Eliminar logs
               </Button>
             </div>
           </div>

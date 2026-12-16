@@ -2,6 +2,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { Auth } from "./auth.js";
+import Backup from "./backup.js";
+import Config from "./config.js";
+import { database } from "./database.js";
 
 /**
  * Server-side helpers for the Electron desktop edition (`npx seip make:desktop`).
@@ -19,20 +22,80 @@ import { Auth } from "./auth.js";
 export async function prepareDesktopDatabase(options = {}) {
   const migrationsDir = options.migrationsDir || process.env.DESKTOP_MIGRATIONS_DIR;
   const seedsDir = options.seedsDir || process.env.DESKTOP_SEEDS_DIR;
-  if (!migrationsDir) return { migrated: false, seeded: false };
+  if (!migrationsDir) return { migrated: false, seeded: false, pendingCount: 0, backupPath: null, appVersion: null };
 
-  const { runMigrations, runSeeds } = await import("./cli/migrate.js");
+  const appVersion = options.appVersion || process.env.SEIP_APP_VERSION || null;
+  const backupBeforeMigrate = options.backupBeforeMigrate !== false;
+  const allowDowngrade = options.allowDowngrade === true || process.env.DESKTOP_ALLOW_DOWNGRADE === "true";
+
+  const { ensureMigrationsTable, runMigrations, runSeeds } = await import("./cli/migrate.js");
   let migrated = false;
   let seeded = false;
+  let pendingCount = 0;
+  let backup = null;
+
   if (fs.existsSync(migrationsDir)) {
-    await runMigrations(false, { migrationsDir });
-    migrated = true;
+    const files = fs
+      .readdirSync(migrationsDir)
+      .filter((f) => f.endsWith(".sql") || f.endsWith(".js") || f.endsWith(".mjs"))
+      .sort();
+
+    if (files.length > 0) {
+      const rawFilePre = database.sqliteConfig?.filename;
+      let hadExistingDb = false;
+      if (database.type === "sqlite" && rawFilePre && rawFilePre !== ":memory:") {
+        const baseDir = Config.isDesktop() ? Config.userDataDir() : process.cwd();
+        const resolvedPre = path.isAbsolute(rawFilePre) ? rawFilePre : path.resolve(baseDir, rawFilePre);
+        hadExistingDb = fs.existsSync(resolvedPre) && fs.statSync(resolvedPre).size > 0;
+      }
+
+      await database.init();
+      await ensureMigrationsTable(database);
+      const appliedRows = (await database.query("SELECT name FROM _seip_migrations ORDER BY id ASC")) || [];
+      const appliedSet = new Set(appliedRows.map((r) => r.name));
+
+      const unknownApplied = appliedRows.map((r) => r.name).filter((name) => !files.includes(name));
+      if (!allowDowngrade && unknownApplied.length > 0) {
+        throw new Error(
+          `[DESKTOP DB] La base de datos pertenece a una versión más nueva de la app (migraciones desconocidas: ${unknownApplied.join(", ")}). Actualiza la aplicación antes de abrir estos datos.`
+        );
+      }
+
+      const pending = files.filter((f) => !appliedSet.has(f));
+      pendingCount = pending.length;
+
+      if (pendingCount > 0 && backupBeforeMigrate && database.type === "sqlite" && hadExistingDb) {
+        const safeVer = appVersion ? String(appVersion).replace(/[^a-zA-Z0-9._-]/g, "-") : null;
+        backup = await Backup.create({
+          db: database,
+          prefix: safeVer ? `pre-update-v${safeVer}` : "pre-migrate",
+          keep: 15,
+        });
+      }
+    }
+
+    try {
+      await runMigrations(false, { migrationsDir });
+      migrated = true;
+    } catch (err) {
+      if (backup?.path && fs.existsSync(backup.path)) {
+        try {
+          await Backup.restore(backup.path, { db: database });
+          err.backupRestored = backup.path;
+          err.message = `${err.message} (Se restauró automáticamente el respaldo previo: ${path.basename(backup.path)})`;
+        } catch (restoreErr) {
+          err.message = `${err.message} (Error al restaurar respaldo: ${restoreErr.message})`;
+        }
+      }
+      throw err;
+    }
   }
+
   if (seedsDir && fs.existsSync(seedsDir)) {
     await runSeeds(false, { seedsDir, throwOnError: true });
     seeded = true;
   }
-  return { migrated, seeded };
+  return { migrated, seeded, pendingCount, backupPath: backup?.path || null, appVersion };
 }
 
 function safeEqual(a, b) {

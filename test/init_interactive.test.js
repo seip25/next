@@ -167,7 +167,9 @@ test("dashboard uses a sidebar shell, profile inputs are material and admin date
   assert.match(layout, /import DashboardShell from "\.\/dashboard-shell"/);
   const shell = read("templates/auth/dashboard-shell.jsx");
   assert.match(shell, /export const DASHBOARD_NAV = \[/);
-  assert.doesNotMatch(shell, /seip-admin-sidebar|d-lg-none/, "barra y drawer en todos los tamaños");
+  assert.match(shell, /seip-admin-sidebar/, "sidebar persistente en escritorio");
+  assert.match(shell, /d-lg-none/, "botón de drawer solo en móvil");
+  assert.match(shell, /inDrawer/, "sin cabecera duplicada en drawer");
   assert.match(shell, /mdl-appbar/);
   assert.match(shell, /<Drawer/);
   assert.match(read("core/cli/auth.js"), /\["dashboard-shell\.jsx", path\.join\(appDir, "dashboard", "dashboard-shell\.jsx"\)\]/);
@@ -223,10 +225,11 @@ test("init uses the chosen port in npm scripts and desktop/ gets a dev launcher 
     const cfg = fs.readFileSync(path.join(desk, "next.config.mjs"), "utf8");
     assert.match(cfg, /turbopack: \{\n\s+root: rootDir/);
     assert.match(cfg, /outputFileTracingRoot: rootDir/);
-    for (const f of ["scripts/dev.js", "scripts/next.js", "scripts/prepare-server.js", "main/background.js"]) {
+    for (const f of ["scripts/dev.js", "scripts/next.js", "scripts/prepare-server.js", "main/background.js", "main/seip-host.js", "main/hooks.js"]) {
       assert.ok(fs.existsSync(path.join(desk, f)), f);
     }
-    assert.match(fs.readFileSync(path.join(desk, "main", "background.js"), "utf8"), /seip-server\.json/);
+    assert.match(fs.readFileSync(path.join(desk, "main", "background.js"), "utf8"), /startSeipDesktop/);
+    assert.match(fs.readFileSync(path.join(desk, "main", "seip-host.js"), "utf8"), /seip-server\.json/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

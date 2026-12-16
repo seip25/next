@@ -5,29 +5,31 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Badge, Button, Drawer, ThemeToggle, cn } from "{{UI_IMPORT}}";
 
-function SidebarContent({ user, menu, pathname, logoutAction, onNavigate }) {
+function SidebarContent({ user, menu, pathname, logoutAction, onNavigate, inDrawer = false }) {
   const isOverview = pathname === "/admin";
   const isLogs = pathname === "/admin/logs" || pathname.startsWith("/admin/logs/");
 
   return (
     <div className="d-flex flex-column justify-content-between h-100 gap-4">
       <div className="d-flex flex-column gap-4">
-        <div className="d-flex align-items-center justify-content-between gap-2 px-1">
-          <Link
-            href="/admin"
-            onClick={onNavigate}
-            className="d-flex align-items-center gap-2 text-decoration-none fw-semibold text-reset"
-          >
-            <span
-              className="d-inline-flex align-items-center justify-content-center rounded bg-primary text-white fw-bold small"
-              style={{ width: "28px", height: "28px" }}
+        {!inDrawer && (
+          <div className="d-flex align-items-center justify-content-between gap-2 px-1">
+            <Link
+              href="/admin"
+              onClick={onNavigate}
+              className="d-flex align-items-center gap-2 text-decoration-none fw-semibold text-reset"
             >
-              S
-            </span>
-            <span>Panel Admin</span>
-          </Link>
-          <ThemeToggle />
-        </div>
+              <span
+                className="d-inline-flex align-items-center justify-content-center rounded bg-primary text-white fw-bold small"
+                style={{ width: "28px", height: "28px" }}
+              >
+                S
+              </span>
+              <span>Panel Admin</span>
+            </Link>
+            <ThemeToggle />
+          </div>
+        )}
 
         <nav aria-label="Navegación principal" className="d-flex flex-column gap-1">
           <div className="px-2 pb-1 text-uppercase fw-semibold text-body-secondary" style={{ fontSize: "0.7rem", letterSpacing: "0.06em" }}>
@@ -123,6 +125,7 @@ export function AdminShell({ user, menu = [], logoutAction, children }) {
           pathname={pathname}
           logoutAction={logoutAction}
           onNavigate={() => setMobileOpen(false)}
+          inDrawer
         />
       </Drawer>
 

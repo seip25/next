@@ -40,7 +40,7 @@ function isActive(pathname, item) {
 // Desktop app with offline auto login (desktop/seip.desktop.json → autoLogin): no logout button.
 const HIDE_LOGOUT = process.env.NEXT_PUBLIC_DESKTOP_AUTO_LOGIN === "true";
 
-function SidebarContent({ user, pathname, logoutAction, onNavigate }) {
+function SidebarContent({ user, pathname, logoutAction, onNavigate, inDrawer = false }) {
   const sections = DASHBOARD_NAV.map((section) => ({
     ...section,
     items: section.items.filter((item) => !item.roles || item.roles.includes(user?.role)),
@@ -49,21 +49,23 @@ function SidebarContent({ user, pathname, logoutAction, onNavigate }) {
   return (
     <div className="d-flex flex-column justify-content-between h-100 gap-4">
       <div className="d-flex flex-column gap-4">
-        <div className="d-flex align-items-center justify-content-between gap-2 px-1">
-          <Link
-            href="/dashboard"
-            onClick={onNavigate}
-            className="d-flex align-items-center gap-2 text-decoration-none fw-semibold text-reset"
-          >
-            <span
-              className="d-inline-flex align-items-center justify-content-center rounded bg-primary text-white fw-bold small"
-              style={{ width: "28px", height: "28px" }}
+        {!inDrawer && (
+          <div className="d-flex align-items-center justify-content-between gap-2 px-1">
+            <Link
+              href="/dashboard"
+              onClick={onNavigate}
+              className="d-flex align-items-center gap-2 text-decoration-none fw-semibold text-reset"
             >
-              {(user?.name || user?.email || "P").charAt(0).toUpperCase()}
-            </span>
-            <span>Panel</span>
-          </Link>
-        </div>
+              <span
+                className="d-inline-flex align-items-center justify-content-center rounded bg-primary text-white fw-bold small"
+                style={{ width: "28px", height: "28px" }}
+              >
+                {(user?.name || user?.email || "P").charAt(0).toUpperCase()}
+              </span>
+              <span>Panel</span>
+            </Link>
+          </div>
+        )}
 
         {sections.map((section) => (
           <nav key={section.title} aria-label={section.title} className="d-flex flex-column gap-1">
@@ -117,12 +119,12 @@ export function DashboardShell({ user, logoutAction, children }) {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
 
-  // Barra azul fija en todos los tamaños; el menú se abre siempre como drawer lateral.
+  // Barra azul fija arriba + sidebar persistente en escritorio (lg+) y drawer en móvil.
   return (
     <div className="min-vh-100 d-flex flex-column">
       <header className="navbar mdl-appbar seip-appbar-accent sticky-top px-3">
         <div className="d-flex align-items-center justify-content-between w-100 gap-2">
-          <Button variant="flat" size="sm" className="text-white" onClick={() => setMobileOpen(true)} aria-label="Abrir menú">
+          <Button variant="flat" size="sm" className="text-white d-lg-none" onClick={() => setMobileOpen(true)} aria-label="Abrir menú">
             <span className="material-icons" style={{ fontSize: 20 }} aria-hidden="true">menu</span>
             <span>Menú</span>
           </Button>
@@ -134,14 +136,23 @@ export function DashboardShell({ user, logoutAction, children }) {
       </header>
 
       <Drawer open={mobileOpen} onClose={() => setMobileOpen(false)} side="left" title="Panel">
-        <SidebarContent user={user} pathname={pathname} logoutAction={logoutAction} onNavigate={() => setMobileOpen(false)} />
+        <SidebarContent user={user} pathname={pathname} logoutAction={logoutAction} onNavigate={() => setMobileOpen(false)} inDrawer />
       </Drawer>
 
-      <main className="flex-grow-1 p-3 p-sm-4 p-lg-5" style={{ minWidth: 0 }}>
-        <div className="mx-auto d-flex flex-column gap-4" style={{ maxWidth: "68rem" }}>
-          {children}
-        </div>
-      </main>
+      <div className="d-lg-flex flex-grow-1">
+        <aside
+          className="seip-admin-sidebar d-none d-lg-flex flex-column flex-shrink-0 p-3"
+          style={{ top: "56px", height: "calc(100dvh - 56px)", minHeight: "calc(100dvh - 56px)" }}
+        >
+          <SidebarContent user={user} pathname={pathname} logoutAction={logoutAction} />
+        </aside>
+
+        <main className="flex-grow-1 p-3 p-sm-4 p-lg-5" style={{ minWidth: 0 }}>
+          <div className="mx-auto d-flex flex-column gap-4" style={{ maxWidth: "68rem" }}>
+            {children}
+          </div>
+        </main>
+      </div>
     </div>
   );
 }

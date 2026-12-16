@@ -2,7 +2,7 @@
 
 import { useActionState, useEffect, useState } from "react";
 import Link from "next/link";
-import { Alert, Badge, Button, Card, CardBody, CardHeader, Input, errorFor } from "{{UI_IMPORT}}";
+import { Alert, Badge, Button, Card, CardBody, CardHeader, Input, buttonClasses, errorFor, useToastOptional } from "{{UI_IMPORT}}";
 import {
   beginTwoFactorSetupAction,
   changePasswordAction,
@@ -22,6 +22,26 @@ export function ProfileClient({ initialUser }) {
   const [beginState, beginAction, beginPending] = useActionState(beginTwoFactorSetupAction, null);
   const [confirmState, confirmAction, confirmPending] = useActionState(confirmTwoFactorSetupAction, null);
   const [disableState, disableAction, disablePending] = useActionState(disableTwoFactorAction, null);
+  const toast = useToastOptional();
+
+  const copyText = async (value, label) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      toast?.success(`${label} copiado al portapapeles`);
+    } catch {
+      toast?.error("No se pudo copiar al portapapeles");
+    }
+  };
+
+  const downloadRecoveryCodes = (codes) => {
+    const text = `Códigos de recuperación 2FA (${initialUser?.email || "cuenta"})\n\n${codes.join("\n")}\n`;
+    const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
+    const a = Object.assign(document.createElement("a"), { href: url, download: "recovery-codes-2fa.txt" });
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
 
   useEffect(() => {
     if (profileState?.success && profileState?.name) {
@@ -63,8 +83,9 @@ export function ProfileClient({ initialUser }) {
           <h1 className="h4 mb-1 fw-semibold">Mi perfil y seguridad</h1>
           <p className="mb-0 small text-body-secondary">{initialUser?.email}</p>
         </div>
-        <Link href="/dashboard" className="text-decoration-none">
-          <Button variant="tonal" size="sm">Volver al panel</Button>
+        <Link href="/dashboard" className={buttonClasses({ variant: "flat", size: "sm" })}>
+          <span className="material-icons" style={{ fontSize: 18 }} aria-hidden="true">arrow_back</span>
+          <span>Volver al panel</span>
         </Link>
       </div>
 
@@ -130,6 +151,16 @@ export function ProfileClient({ initialUser }) {
                   </div>
                 ))}
               </div>
+              <div className="d-flex flex-wrap gap-2 mt-3">
+                <Button type="button" variant="flat-primary" size="xs" onClick={() => copyText(recoveryCodes.join("\n"), "Códigos de recuperación")}>
+                  <span className="material-icons" style={{ fontSize: 15 }} aria-hidden="true">content_copy</span>
+                  <span>Copiar códigos</span>
+                </Button>
+                <Button type="button" variant="flat" size="xs" onClick={() => downloadRecoveryCodes(recoveryCodes)}>
+                  <span className="material-icons" style={{ fontSize: 15 }} aria-hidden="true">download</span>
+                  <span>Descargar .txt</span>
+                </Button>
+              </div>
             </Alert>
           )}
 
@@ -168,9 +199,15 @@ export function ProfileClient({ initialUser }) {
 
               <div className="text-center">
                 <p className="mb-1 small text-body-secondary">Clave secreta Base32</p>
-                <code className="d-inline-block rounded px-3 py-1 bg-body font-monospace small fw-semibold">
-                  {setupData.secret}
-                </code>
+                <div className="d-inline-flex align-items-center gap-2 flex-wrap justify-content-center">
+                  <code className="d-inline-block rounded px-3 py-1 bg-body font-monospace small fw-semibold">
+                    {setupData.secret}
+                  </code>
+                  <Button type="button" variant="flat-primary" size="xs" onClick={() => copyText(setupData.secret, "Secreto 2FA")}>
+                    <span className="material-icons" style={{ fontSize: 15 }} aria-hidden="true">content_copy</span>
+                    <span>Copiar</span>
+                  </Button>
+                </div>
               </div>
 
               <form action={confirmAction} className="d-flex flex-column gap-3">

@@ -5,7 +5,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadDesktopConfig, loadDesktopEnv, writeDesktopRuntime } from "@seip/nextjs/core/cli/desktop.js";
+import { loadDesktopConfig, loadDesktopEnv, matchesPattern, writeDesktopRuntime } from "@seip/nextjs/core/cli/desktop.js";
 
 const desktopDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const rootDir = path.resolve(desktopDir, "..");
@@ -60,10 +60,52 @@ for (const dir of new Set([destServerDir, destAppDir])) {
     if (name === ".env" || name.startsWith(".env.")) fs.rmSync(path.join(dir, name), { force: true });
   }
 }
-fs.writeFileSync(path.join(destServerDir, "seip-server.json"), JSON.stringify({ entry: serverEntry.split(path.sep).join("/") }, null, 2));
+const desktopPkg = JSON.parse(fs.readFileSync(path.join(desktopDir, "package.json"), "utf8"));
+fs.writeFileSync(
+  path.join(destServerDir, "seip-server.json"),
+  JSON.stringify({ entry: serverEntry.split(path.sep).join("/"), version: desktopPkg.version || "1.0.0" }, null, 2)
+);
+
+// 2b. Verificar que ninguna ruta de routes.exclude haya quedado en desktop/app/
+const desktopAppDir = path.resolve(desktopDir, config.desktopAppDir || "app");
+const linkedTargets = new Set(Object.keys(config.links || {}).map((k) => "/" + String(k).replace(/^\/+|\/+$/g, "")));
+const excludePatterns = (config.routes?.exclude || []).filter((p) => p && !p.startsWith("("));
+const leakedRoutes = [];
+const walkDesktopApp = (dir, segs = []) => {
+  if (!fs.existsSync(dir)) return;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (!entry.name.startsWith("_")) walkDesktopApp(full, [...segs, entry.name]);
+    } else if (/^(page|route)\.(js|jsx|ts|tsx)$/.test(entry.name)) {
+      const routePath = segs.length === 0 ? "/" : "/" + segs.filter((s) => !s.startsWith("(")).join("/");
+      const isStartRedirect =
+        routePath === "/" &&
+        config.startRoute !== "/" &&
+        entry.name === "route.js" &&
+        fs.readFileSync(full, "utf8").includes("@seip-desktop-auto-generated");
+      if (!isStartRedirect && !linkedTargets.has(routePath) && excludePatterns.some((pat) => matchesPattern(routePath, pat))) {
+        leakedRoutes.push(routePath);
+      }
+    }
+  }
+};
+walkDesktopApp(desktopAppDir);
+if (leakedRoutes.length > 0) {
+  console.error(`[PREPARE ERROR] Se encontraron rutas excluidas en desktop/${config.desktopAppDir || "app"}: ${leakedRoutes.join(", ")}`);
+  console.error("Ejecuta `npm run sync:routes` o revisa desktop/seip.desktop.json.");
+  process.exit(1);
+}
 
 // 3. Variables permitidas (seip.desktop.json → env.include + desktop/.env.desktop)
 const { env: desktopEnv, included, excluded, rootEnv } = loadDesktopEnv(rootDir, { config });
+const BLOCKED_ENV_KEYS = ["JWT_SECRET", "DESKTOP_SESSION_TOKEN", "NODE_ENV"];
+for (const blocked of BLOCKED_ENV_KEYS) {
+  if (blocked in desktopEnv) {
+    console.error(`[PREPARE ERROR] Variable bloqueada presente en desktop.env.json: ${blocked}`);
+    process.exit(1);
+  }
+}
 fs.writeFileSync(path.join(destServerDir, "desktop.env.json"), JSON.stringify(desktopEnv, null, 2));
 console.log(`[PREPARE] Variables incluidas: ${included.length ? included.join(", ") : "(ninguna)"}`);
 if (excluded.length) console.log(`[PREPARE] Variables de .env que NO se incluyen: ${excluded.join(", ")}`);

@@ -85,6 +85,7 @@ export function loadDesktopConfig(cwd = process.cwd()) {
     appDir: raw.appDir || (fs.existsSync(path.join(root, "src", "app")) ? "src/app" : "app"),
     desktopAppDir: raw.desktopAppDir || "app",
     productName: raw.productName || null,
+    userDataName: raw.userDataName || null,
     startRoute: normalizeUrlPath(raw.startRoute || "/"),
     routes: { include, exclude: [...new Set(["(web)", ...exclude])] },
     links: raw.links || {},
@@ -107,6 +108,16 @@ export function loadDesktopConfig(cwd = process.cwd()) {
     menu: { go: Array.isArray(raw.menu?.go) ? raw.menu.go : [] },
     window: raw.window || {},
     themeStorageKey: raw.themeStorageKey || "seip-ui-theme",
+    updater: {
+      enabled: Boolean(raw.updater?.enabled),
+      provider: raw.updater?.provider || null,
+      owner: raw.updater?.owner || "",
+      repo: raw.updater?.repo || "",
+      url: raw.updater?.url || "",
+      channel: raw.updater?.channel || "latest",
+      autoCheck: raw.updater?.autoCheck !== false,
+      autoDownload: raw.updater?.autoDownload !== false,
+    },
   };
 }
 
@@ -255,11 +266,13 @@ export function writeDesktopRuntime(cwd = process.cwd(), config = loadDesktopCon
   const pkg = readJson(path.join(root, "desktop", "package.json")) || {};
   const runtime = {
     productName: config.productName || pkg.build?.productName || pkg.name || "App",
+    userDataName: config.userDataName || null,
     startRoute: config.startRoute,
     autoLogin: { enabled: config.autoLogin.enabled, loginRoutes: config.autoLogin.loginRoutes },
     menu: { go: config.menu.go.filter((i) => i && i.label && i.route) },
     window: config.window,
     themeStorageKey: config.themeStorageKey,
+    updater: config.updater,
   };
   const file = path.join(root, "desktop", "main", "runtime.json");
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -478,6 +491,7 @@ export function makeDesktop(options = {}) {
     const hasDashboard = fs.existsSync(path.join(cwd, appDirRel, "dashboard"));
     const config = {
       productName,
+      userDataName: appName,
       appDir: appDirRel,
       desktopAppDir: "app",
       startRoute: hasDashboard ? "/dashboard" : "/",
@@ -487,6 +501,7 @@ export function makeDesktop(options = {}) {
       database: { seed: false, template: null },
       menu: { go: hasDashboard ? [{ label: "Panel", route: "/dashboard", accelerator: "CmdOrCtrl+1" }] : [] },
       window: { width: 1280, height: 800, minWidth: 900, minHeight: 600 },
+      updater: { enabled: false, provider: "github", owner: "", repo: "", autoCheck: true, autoDownload: true },
       links: {},
     };
     fs.writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, "utf8");
@@ -506,8 +521,9 @@ export function makeDesktop(options = {}) {
     writeFile(`scripts/${f}`, renderTemplate(`scripts/${f}`), { always: true });
   }
 
-  // 4. Electron main process (yours to customize: kept unless --force)
-  for (const f of ["background.js", "preload.cjs", "markdown.js", "preferences.html", "preferences.js"]) {
+  // 4. Electron main process: seip-host.js is managed by @seip/nextjs; hooks.js & co. are yours.
+  writeFile("main/seip-host.js", renderTemplate("main/seip-host.js"), { always: true });
+  for (const f of ["background.js", "hooks.js", "preload.cjs", "markdown.js", "preferences.html", "preferences.js"]) {
     writeFile(`main/${f}`, renderTemplate(`main/${f}`));
   }
   const oldPreload = path.join(desktopDir, "main", "preload.js");
@@ -574,6 +590,23 @@ export function makeDesktop(options = {}) {
     portable: { artifactName: "${productName}-Portable-${version}.${ext}" },
     asar: true,
   };
+  const currentCfg = loadDesktopConfig(cwd);
+  let publishConfig = existingPkg.build?.publish;
+  if (!publishConfig && currentCfg.updater?.enabled) {
+    if (currentCfg.updater.provider === "github" && currentCfg.updater.owner && currentCfg.updater.repo) {
+      publishConfig = [{ provider: "github", owner: currentCfg.updater.owner, repo: currentCfg.updater.repo }];
+    } else if (currentCfg.updater.provider === "generic" && currentCfg.updater.url) {
+      publishConfig = [{ provider: "generic", url: currentCfg.updater.url }];
+    }
+  }
+  const mergedBuild = existingPkg.build
+    ? {
+        ...existingPkg.build,
+        files: [...new Set([...(existingPkg.build.files || []), ...build.files])],
+        extraResources: force || !existingPkg.build.extraResources ? extraResources : existingPkg.build.extraResources,
+        ...(publishConfig ? { publish: publishConfig } : {}),
+      }
+    : { ...build, ...(publishConfig ? { publish: publishConfig } : {}) };
   const mergedPkg = {
     name: `${appName}-desktop`,
     version: pkg.version || "1.0.0",
@@ -583,13 +616,7 @@ export function makeDesktop(options = {}) {
     main: "main/background.js",
     type: "module",
     scripts: force ? { ...existingPkg.scripts, ...scripts } : { ...scripts, ...existingPkg.scripts },
-    build: existingPkg.build
-      ? {
-          ...existingPkg.build,
-          files: [...new Set([...(existingPkg.build.files || []), ...build.files])],
-          extraResources: force || !existingPkg.build.extraResources ? extraResources : existingPkg.build.extraResources,
-        }
-      : build,
+    build: mergedBuild,
     devDependencies: { electron: "^45.0.0", "electron-builder": "^26.0.0", "cross-env": "^10.0.0", ...existingPkg.devDependencies },
   };
   const pkgText = `${JSON.stringify(mergedPkg, null, 2)}\n`;

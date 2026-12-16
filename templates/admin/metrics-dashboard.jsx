@@ -222,38 +222,38 @@ export function MetricsDashboard({
           )}
         </div>
         <div className="d-flex align-items-center gap-2">
-          <Button variant="outline" size="xs" onClick={() => setPaused((p) => !p)}>
+          <Button variant="flat" size="xs" onClick={() => setPaused((p) => !p)}>
             {paused ? "Reanudar" : "Pausar"}
           </Button>
-          <Button variant="secondary" size="xs" loading={refreshing} onClick={fetchOnce}>
+          <Button variant="tonal" size="xs" loading={refreshing} onClick={fetchOnce}>
             Actualizar
           </Button>
         </div>
       </div>
 
       <div className="row g-3">
-        <div className="col-12 col-sm-6 col-xl-3">
+        <div className="col-12 col-sm-6 col-lg-3">
           <StatCard
             label="CPU del servidor"
             value={cpuValue}
             delta={`${cpu.cores || 0} núcleos · load ${(cpu.loadAvg || []).join(" / ") || "n/a"}`}
           />
         </div>
-        <div className="col-12 col-sm-6 col-xl-3">
+        <div className="col-12 col-sm-6 col-lg-3">
           <StatCard
             label="Memoria RAM"
             value={ramValue}
             delta={`${formatBytes(mem.used)} / ${formatBytes(mem.total)}`}
           />
         </div>
-        <div className="col-12 col-sm-6 col-xl-3">
+        <div className="col-12 col-sm-6 col-lg-3">
           <StatCard
             label="Disco"
             value={diskValue}
             delta={disk ? `${formatBytes(disk.used)} / ${formatBytes(disk.total)}` : "No disponible"}
           />
         </div>
-        <div className="col-12 col-sm-6 col-xl-3">
+        <div className="col-12 col-sm-6 col-lg-3">
           <StatCard
             label="Proceso"
             value={runtimeLabel.trim() || "n/a"}
@@ -263,7 +263,7 @@ export function MetricsDashboard({
       </div>
 
       <div className="row g-3">
-        <div className="col-12 col-xl-7">
+        <div className="col-12 col-lg-7">
           <Card className="h-100">
             <CardHeader title="Uso de recursos" description="Telemetría real del sistema donde corre la aplicación" />
             <CardBody className="d-flex flex-column gap-3">
@@ -286,7 +286,7 @@ export function MetricsDashboard({
           </Card>
         </div>
 
-        <div className="col-12 col-xl-5">
+        <div className="col-12 col-lg-5">
           <Card className="h-100">
             <CardHeader title="Entorno, BD y caché" />
             <CardBody className="d-flex flex-column gap-2 small">
@@ -348,6 +348,7 @@ export function MetricsDashboard({
                     <div className="flex-grow-1" style={{ minWidth: "11rem" }}>
                       <Input
                         size="sm"
+                        className="mb-0"
                         aria-label="Purgar tag de caché"
                         placeholder="Tag (ej. model:users)"
                         value={purgeTag}

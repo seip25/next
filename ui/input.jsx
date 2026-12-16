@@ -1,4 +1,5 @@
-import { useId } from "react";
+"use client";
+import { useId, useState } from "react";
 import { cn } from "./utils";
 
 export const controlClasses = "form-control";
@@ -35,7 +36,8 @@ function describedBy(id, error, hint) {
 
 /**
  * Text input with Bootstrap 5 + @seip/bootstrap-material styling.
- * Pass `material` to use `.mdl-textfield` floating underlined style.
+ * Uses `.mdl-textfield` floating/underlined Material style by default (`material = true`);
+ * pass `material={false}` for standard boxed Bootstrap `.form-control`.
  */
 export function Input({
   id,
@@ -47,34 +49,71 @@ export function Input({
   className,
   inputClassName,
   size = "md",
-  material = false,
+  material = true,
+  passwordToggle = true,
+  type = "text",
+  placeholder,
   required,
   ref,
   ...props
 }) {
   const autoId = useId();
   const inputId = id || autoId;
+  const [showPassword, setShowPassword] = useState(false);
+
+  const isPassword = type === "password";
+  const resolvedType = isPassword && passwordToggle !== false && showPassword ? "text" : type;
+
+  const effectiveRightIcon =
+    rightIcon ||
+    (isPassword && passwordToggle !== false ? (
+      <button
+        type="button"
+        onClick={() => setShowPassword((v) => !v)}
+        aria-label={showPassword ? "Ocultar contraseña" : "Mostrar contraseña"}
+        title={showPassword ? "Ocultar contraseña" : "Mostrar contraseña"}
+        className="btn btn-link p-0 border-0 text-body-secondary d-inline-flex align-items-center"
+        tabIndex={-1}
+      >
+        <span className="material-icons" style={{ fontSize: 18 }} aria-hidden="true">
+          {showPassword ? "visibility_off" : "visibility"}
+        </span>
+      </button>
+    ) : null);
+
   const sizeClass = size === "sm" ? "form-control-sm" : size === "lg" ? "form-control-lg" : "";
 
-  if (material && !leftIcon && !rightIcon) {
+  if (material) {
+    const hasLabel = Boolean(label);
     return (
-      <div className={cn("mdl-textfield mb-2", className)}>
+      <div
+        className={cn(
+          "mdl-textfield",
+          hasLabel ? "mb-2" : "seip-mdl-nolabel mb-0",
+          leftIcon && "seip-mdl-has-left",
+          effectiveRightIcon && "seip-mdl-has-right",
+          className
+        )}
+      >
+        {leftIcon && <span className="seip-mdl-icon-left">{leftIcon}</span>}
         <input
           ref={ref}
           id={inputId}
+          type={resolvedType}
           required={required}
-          placeholder=" "
+          placeholder={hasLabel ? " " : placeholder}
           aria-invalid={error ? true : undefined}
           aria-describedby={describedBy(inputId, error, hint)}
           className={cn("form-control", sizeClass, error && "is-invalid", inputClassName)}
           {...props}
         />
-        {label && (
+        {hasLabel && (
           <label htmlFor={inputId} className="mdl-label">
             {label}
             {required && <span className="ms-1 text-danger" aria-hidden="true">*</span>}
           </label>
         )}
+        {effectiveRightIcon && <span className="seip-mdl-icon-right">{effectiveRightIcon}</span>}
         <span className="mdl-bar" />
         {error ? (
           <span id={`${inputId}-error`} role="alert" className="mdl-error d-block">{error}</span>
@@ -92,7 +131,9 @@ export function Input({
         <input
           ref={ref}
           id={inputId}
+          type={resolvedType}
           required={required}
+          placeholder={placeholder}
           aria-invalid={error ? true : undefined}
           aria-describedby={describedBy(inputId, error, hint)}
           className={cn(
@@ -100,12 +141,12 @@ export function Input({
             sizeClass,
             error && "is-invalid",
             leftIcon && "seip-input-has-left",
-            rightIcon && "seip-input-has-right",
+            effectiveRightIcon && "seip-input-has-right",
             inputClassName
           )}
           {...props}
         />
-        {rightIcon && <span className="seip-input-icon-right">{rightIcon}</span>}
+        {effectiveRightIcon && <span className="seip-input-icon-right">{effectiveRightIcon}</span>}
       </div>
     </Field>
   );

@@ -20,4 +20,11 @@ contextBridge.exposeInMainWorld("seipDesktop", {
     ipcRenderer.on("seip:prefs-changed", listener);
     return () => ipcRenderer.removeListener("seip:prefs-changed", listener);
   },
+  checkForUpdates: () => ipcRenderer.invoke("seip:check-updates"),
+  installUpdate: () => ipcRenderer.invoke("seip:install-update"),
+  onUpdateStatus: (callback) => {
+    const listener = (_event, payload) => callback(payload);
+    ipcRenderer.on("seip:update-status", listener);
+    return () => ipcRenderer.removeListener("seip:update-status", listener);
+  },
 });

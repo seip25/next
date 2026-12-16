@@ -13,7 +13,7 @@ import { ADMIN_COOKIE_KEY, ADMIN_ROLES, ADMIN_SCOPE, adminRegistry } from "./adm
 // `cacheComponents` (Next.js 16+), no `export const dynamic` needed.
 export default function AdminDashboardPage() {
   return (
-    <Suspense fallback={<div className="py-5 text-center small text-body-secondary">Cargando…</div>}>
+    <Suspense fallback={<div className="d-flex flex-column gap-3 py-2"><div className="seip-skeleton" style={{ height: "6rem" }} /><div className="seip-skeleton" style={{ height: "12rem" }} /></div>}>
       <AdminDashboardContent />
     </Suspense>
   );
