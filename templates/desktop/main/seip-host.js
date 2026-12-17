@@ -381,6 +381,14 @@ export async function startSeipDesktop(hooks = {}) {
     if (/^https?:/i.test(target) || /^mailto:/i.test(target)) shell.openExternal(target);
   }
 
+  // Electron no muestra el aviso de `beforeunload`: si la página registra uno (p. ej. "¿Salir?"),
+  // el cierre se cancela en silencio y la X o Archivo → Salir no hacen nada (el proceso queda vivo).
+  // Se permite cerrar igual. Si una app necesita confirmar la salida, que lo haga desde el proceso
+  // principal con dialog.showMessageBox, no con beforeunload.
+  function allowUnload(win) {
+    win.webContents.on("will-prevent-unload", (event) => event.preventDefault());
+  }
+
   function attachContextMenu(win) {
     win.webContents.on("context-menu", (_event, params) => {
       const items = [];
@@ -437,6 +445,7 @@ export async function startSeipDesktop(hooks = {}) {
       }
     });
     attachContextMenu(win);
+    allowUnload(win);
     childWindows.set(key, win);
     win.on("closed", () => childWindows.delete(key));
     if (file) win.loadFile(file);
@@ -486,6 +495,7 @@ export async function startSeipDesktop(hooks = {}) {
     });
     applyTheme(null);
 
+    allowUnload(mainWindow);
     mainWindow.webContents.setWindowOpenHandler(({ url }) => {
       openExternalSafe(url);
       return { action: "deny" };
