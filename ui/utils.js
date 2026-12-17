@@ -1,5 +1,7 @@
 /**
  * Joins class names, skipping falsy values. Accepts strings, arrays and { "class": condition } objects.
+ * Tip: if you need conflicting utilities to be merged (e.g. "px-4" overridden by "px-2"),
+ * install `tailwind-merge` and return `twMerge(...)` from here; every component uses this helper.
  * @param {...any} inputs
  * @returns {string}
  */
@@ -29,11 +31,9 @@ export function errorFor(errors, field) {
   return Array.isArray(value) ? value[0] : value;
 }
 
-/**
- * Focus ring helper (kept exported for backwards compatibility;
- * @seip/bootstrap-material applies accessible :focus-visible outlines automatically).
- */
-export const focusRing = "";
+/** Shared focus ring used by interactive components. */
+export const focusRing =
+  "outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface";
 
 /**
  * Ref-counted body scroll lock for overlays (Modal, Drawer, CommandPalette).
@@ -59,3 +59,4 @@ export function lockBodyScroll() {
     }
   };
 }
+

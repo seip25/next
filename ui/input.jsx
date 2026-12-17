@@ -1,30 +1,31 @@
-"use client";
-import { useId, useState } from "react";
-import { cn } from "./utils";
+import { useId } from "react";
+import { cn, focusRing } from "./utils";
 
-export const controlClasses = "form-control";
+export const controlClasses = cn(
+  "w-full rounded-ui border border-border bg-surface px-3 text-sm text-fg placeholder:text-muted transition-colors",
+  "disabled:cursor-not-allowed disabled:opacity-60 read-only:bg-surface-2",
+  "aria-invalid:border-danger aria-invalid:focus-visible:ring-danger",
+  focusRing
+);
 
 /**
- * Label + control + hint/error wrapper (Bootstrap 5 + @seip/bootstrap-material). Server-safe.
+ * Label + control + hint/error wrapper. Server-safe.
+ * Used by Input, Textarea, Select and FileUpload; use it for your own controls too.
  */
 export function Field({ id, label, hint, error, required, className, children }) {
   return (
-    <div className={cn("d-flex flex-column gap-1", className)}>
+    <div className={cn("flex flex-col gap-1.5", className)}>
       {label && (
-        <label htmlFor={id} className="form-label mb-0 fw-medium small">
+        <label htmlFor={id} className="text-sm font-medium text-fg">
           {label}
-          {required && <span className="ms-1 text-danger" aria-hidden="true">*</span>}
+          {required && <span className="ml-0.5 text-danger" aria-hidden="true">*</span>}
         </label>
       )}
       {children}
       {error ? (
-        <div id={`${id}-error`} role="alert" className="invalid-feedback d-block mt-0 small">
-          {error}
-        </div>
+        <p id={`${id}-error`} role="alert" className="text-xs text-danger">{error}</p>
       ) : hint ? (
-        <div id={`${id}-hint`} className="form-text mt-0 small">
-          {hint}
-        </div>
+        <p id={`${id}-hint`} className="text-xs text-muted">{hint}</p>
       ) : null}
     </div>
   );
@@ -35,124 +36,33 @@ function describedBy(id, error, hint) {
 }
 
 /**
- * Text input with Bootstrap 5 + @seip/bootstrap-material styling.
- * Uses `.mdl-textfield` floating/underlined Material style by default (`material = true`);
- * pass `material={false}` for standard boxed Bootstrap `.form-control`.
+ * Text input with label, hint, error and icons. Server-safe: usable directly in a
+ * Server Component form. Pair it with errorFor(state.errors, "email") from ./utils.
  */
-export function Input({
-  id,
-  label,
-  hint,
-  error,
-  leftIcon,
-  rightIcon,
-  className,
-  inputClassName,
-  size = "md",
-  material = true,
-  passwordToggle = true,
-  type = "text",
-  placeholder,
-  required,
-  ref,
-  ...props
-}) {
+export function Input({ id, label, hint, error, leftIcon, rightIcon, className, inputClassName, size = "md", required, ref, ...props }) {
   const autoId = useId();
   const inputId = id || autoId;
-  const [showPassword, setShowPassword] = useState(false);
-
-  const isPassword = type === "password";
-  const resolvedType = isPassword && passwordToggle !== false && showPassword ? "text" : type;
-
-  const effectiveRightIcon =
-    rightIcon ||
-    (isPassword && passwordToggle !== false ? (
-      <button
-        type="button"
-        onClick={() => setShowPassword((v) => !v)}
-        aria-label={showPassword ? "Ocultar contraseña" : "Mostrar contraseña"}
-        title={showPassword ? "Ocultar contraseña" : "Mostrar contraseña"}
-        className="btn btn-link p-0 border-0 text-body-secondary d-inline-flex align-items-center"
-        tabIndex={-1}
-      >
-        <span className="material-icons" style={{ fontSize: 18 }} aria-hidden="true">
-          {showPassword ? "visibility_off" : "visibility"}
-        </span>
-      </button>
-    ) : null);
-
-  const sizeClass = size === "sm" ? "form-control-sm" : size === "lg" ? "form-control-lg" : "";
-
-  if (material) {
-    const hasLabel = Boolean(label);
-    return (
-      <div
-        className={cn(
-          "mdl-textfield",
-          hasLabel ? "mb-2" : "seip-mdl-nolabel mb-0",
-          leftIcon && "seip-mdl-has-left",
-          effectiveRightIcon && "seip-mdl-has-right",
-          className
-        )}
-      >
-        {leftIcon && <span className="seip-mdl-icon-left">{leftIcon}</span>}
-        <input
-          ref={ref}
-          id={inputId}
-          type={resolvedType}
-          required={required}
-          placeholder={hasLabel ? " " : placeholder}
-          aria-invalid={error ? true : undefined}
-          aria-describedby={describedBy(inputId, error, hint)}
-          className={cn("form-control", sizeClass, error && "is-invalid", inputClassName)}
-          {...props}
-        />
-        {hasLabel && (
-          <label htmlFor={inputId} className="mdl-label">
-            {label}
-            {required && <span className="ms-1 text-danger" aria-hidden="true">*</span>}
-          </label>
-        )}
-        {effectiveRightIcon && <span className="seip-mdl-icon-right">{effectiveRightIcon}</span>}
-        <span className="mdl-bar" />
-        {error ? (
-          <span id={`${inputId}-error`} role="alert" className="mdl-error d-block">{error}</span>
-        ) : hint ? (
-          <span id={`${inputId}-hint`} className="mdl-helper">{hint}</span>
-        ) : null}
-      </div>
-    );
-  }
-
+  const height = size === "sm" ? "h-8" : size === "lg" ? "h-12 text-base" : "h-10";
   return (
     <Field id={inputId} label={label} hint={hint} error={error} required={required} className={className}>
-      <div className="seip-input-wrap">
-        {leftIcon && <span className="seip-input-icon-left">{leftIcon}</span>}
+      <div className="relative">
+        {leftIcon && <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-muted">{leftIcon}</span>}
         <input
           ref={ref}
           id={inputId}
-          type={resolvedType}
           required={required}
-          placeholder={placeholder}
           aria-invalid={error ? true : undefined}
           aria-describedby={describedBy(inputId, error, hint)}
-          className={cn(
-            "form-control",
-            sizeClass,
-            error && "is-invalid",
-            leftIcon && "seip-input-has-left",
-            effectiveRightIcon && "seip-input-has-right",
-            inputClassName
-          )}
+          className={cn(controlClasses, height, leftIcon && "pl-9", rightIcon && "pr-9", inputClassName)}
           {...props}
         />
-        {effectiveRightIcon && <span className="seip-input-icon-right">{effectiveRightIcon}</span>}
+        {rightIcon && <span className="absolute inset-y-0 right-3 flex items-center text-muted">{rightIcon}</span>}
       </div>
     </Field>
   );
 }
 
-/** Multi-line textarea. Server-safe. */
+/** Multi-line text. Server-safe. */
 export function Textarea({ id, label, hint, error, className, inputClassName, rows = 4, required, ref, ...props }) {
   const autoId = useId();
   const inputId = id || autoId;
@@ -165,7 +75,7 @@ export function Textarea({ id, label, hint, error, className, inputClassName, ro
         required={required}
         aria-invalid={error ? true : undefined}
         aria-describedby={describedBy(inputId, error, hint)}
-        className={cn("form-control", error && "is-invalid", inputClassName)}
+        className={cn(controlClasses, "py-2 resize-y min-h-20", inputClassName)}
         {...props}
       />
     </Field>

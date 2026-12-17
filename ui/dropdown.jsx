@@ -1,10 +1,13 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { cn } from "./utils";
+import { cn, focusRing } from "./utils";
 
 /**
- * Material Dropdown menu (closes on outside click and Esc).
+ * Dropdown menu (actions per row, user menu…). Closes on outside click and Esc.
+ * <Dropdown trigger={<Button variant="ghost" size="icon">⋯</Button>}
+ *   items={[{ label: "Editar", onClick: edit }, { type: "separator" }, { label: "Eliminar", danger: true, onClick: remove }]} />
+ * Items can also be links: { label: "Ver", href: "/users/1" }.
  */
 export function Dropdown({ trigger, items = [], align = "end", className, menuClassName }) {
   const [open, setOpen] = useState(false);
@@ -24,30 +27,35 @@ export function Dropdown({ trigger, items = [], align = "end", className, menuCl
     };
   }, [open]);
 
-  const itemClass = (item) => cn("seip-menu-item", item.danger && "text-danger");
+  const itemClass = (item) =>
+    cn(
+      "flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-sm transition-colors disabled:opacity-50",
+      focusRing,
+      item.danger ? "text-danger hover:bg-danger/10" : "text-fg hover:bg-surface-2"
+    );
 
   return (
-    <div ref={root} className={cn("position-relative d-inline-block", className)}>
+    <div ref={root} className={cn("relative inline-block", className)}>
       <span onClick={() => setOpen((v) => !v)} aria-haspopup="menu" aria-expanded={open}>
         {trigger}
       </span>
       {open && (
         <div
           role="menu"
-          className={cn("seip-menu", align === "end" ? "end-0" : "start-0", menuClassName)}
+          className={cn(
+            "absolute z-50 mt-1 min-w-44 rounded-ui border border-border bg-surface p-1 shadow-lg animate-ui-pop-in",
+            align === "end" ? "right-0" : "left-0",
+            menuClassName
+          )}
         >
           {items.map((item, i) => {
-            if (item.type === "separator") {
-              return <hr key={i} className="dropdown-divider my-1" role="separator" />;
-            }
-            if (item.type === "label") {
-              return <div key={i} className="px-2 py-1 small fw-semibold text-body-secondary">{item.label}</div>;
-            }
+            if (item.type === "separator") return <div key={i} className="my-1 h-px bg-border" role="separator" />;
+            if (item.type === "label") return <div key={i} className="px-2.5 py-1 text-xs font-medium text-muted">{item.label}</div>;
             const content = (
               <>
                 {item.icon}
-                <span className="flex-grow-1">{item.label}</span>
-                {item.shortcut && <kbd className="small text-body-secondary">{item.shortcut}</kbd>}
+                <span className="flex-1">{item.label}</span>
+                {item.shortcut && <kbd className="text-xs text-muted">{item.shortcut}</kbd>}
               </>
             );
             if (item.href) {

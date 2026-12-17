@@ -1,9 +1,12 @@
 "use client";
 import { useId, useRef, useState } from "react";
-import { cn } from "./utils";
+import { cn, focusRing } from "./utils";
 
 /**
- * Accessible Material Tabs (Bootstrap .nav-tabs.mdl-tabs or .nav-pills).
+ * Accessible tabs (arrow keys, Home/End). Controlled (`value` + `onChange`) or uncontrolled.
+ * <Tabs tabs={[{ id: "perfil", label: "Perfil", content: <Perfil /> }, { id: "pagos", label: "Pagos", content: <Pagos /> }]} />
+ * @param {{tabs: Array<{id: string, label: any, content?: any, disabled?: boolean, badge?: any}>, value?: string, defaultValue?: string,
+ *   onChange?: (id: string) => void, variant?: "underline"|"pills", className?: string}} props
  */
 export function Tabs({ tabs = [], value, defaultValue, onChange, variant = "underline", className, panelClassName }) {
   const baseId = useId();
@@ -38,10 +41,7 @@ export function Tabs({ tabs = [], value, defaultValue, onChange, variant = "unde
       <div
         role="tablist"
         onKeyDown={onKeyDown}
-        className={cn(
-          "nav flex-nowrap overflow-x-auto",
-          variant === "underline" ? "nav-tabs mdl-tabs" : "nav-pills gap-1"
-        )}
+        className={cn("flex gap-1 overflow-x-auto", variant === "underline" ? "border-b border-border" : "rounded-ui bg-surface-2 p-1")}
       >
         {tabs.map((t) => {
           const selected = t.id === active;
@@ -57,7 +57,13 @@ export function Tabs({ tabs = [], value, defaultValue, onChange, variant = "unde
               tabIndex={selected ? 0 : -1}
               disabled={t.disabled}
               onClick={() => select(t.id)}
-              className={cn("nav-link d-inline-flex align-items-center gap-2 text-nowrap", selected && "active")}
+              className={cn(
+                "inline-flex items-center gap-2 whitespace-nowrap px-3 py-2 text-sm font-medium transition-colors disabled:opacity-50",
+                focusRing,
+                variant === "underline"
+                  ? cn("-mb-px border-b-2", selected ? "border-primary text-fg" : "border-transparent text-muted hover:text-fg")
+                  : cn("rounded-[calc(var(--ui-radius)-2px)]", selected ? "bg-surface text-fg shadow-sm" : "text-muted hover:text-fg")
+              )}
             >
               {t.label}
               {t.badge}
@@ -66,13 +72,7 @@ export function Tabs({ tabs = [], value, defaultValue, onChange, variant = "unde
         })}
       </div>
       {current?.content !== undefined && (
-        <div
-          role="tabpanel"
-          id={`${baseId}-panel-${active}`}
-          aria-labelledby={`${baseId}-tab-${active}`}
-          tabIndex={0}
-          className={cn("pt-3", panelClassName)}
-        >
+        <div role="tabpanel" id={`${baseId}-panel-${active}`} aria-labelledby={`${baseId}-tab-${active}`} tabIndex={0} className={cn("pt-4 outline-none", panelClassName)}>
           {current.content}
         </div>
       )}

@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { cn } from "./utils";
-import { Field } from "./input";
+import { cn, focusRing } from "./utils";
+import { Field, controlClasses } from "./input";
 
 function normalizeOption(opt) {
   if (typeof opt === "string" || typeof opt === "number") {
@@ -16,7 +16,15 @@ function normalizeOption(opt) {
 }
 
 /**
- * Searchable Select / Autocomplete styled with Bootstrap 5 + @seip/bootstrap-material.
+ * Searchable Select / Autocomplete built with zero external dependencies.
+ * Submits its value via a hidden `<input name={name} />` so it works seamlessly with Server Actions.
+ *
+ * @param {{
+ *   name?: string, id?: string, label?: any, hint?: any, error?: any, required?: boolean, disabled?: boolean,
+ *   options: Array<string | {value: string|number, label: string, description?: string, disabled?: boolean}>,
+ *   value?: string, defaultValue?: string, onChange?: (value: string, option: any) => void,
+ *   placeholder?: string, searchPlaceholder?: string, emptyText?: string, clearable?: boolean, className?: string
+ * }} props
  */
 export function Combobox({
   name,
@@ -113,7 +121,7 @@ export function Combobox({
 
   return (
     <Field id={fieldId} label={label} hint={hint} error={error} required={required} className={className}>
-      <div ref={rootRef} className="position-relative">
+      <div ref={rootRef} className="relative">
         {name && <input type="hidden" name={name} value={currentValue} />}
         <button
           id={fieldId}
@@ -125,13 +133,13 @@ export function Combobox({
           aria-invalid={error ? true : undefined}
           onClick={() => !disabled && setOpen((v) => !v)}
           className={cn(
-            "form-control d-flex align-items-center justify-content-between gap-2 text-start",
-            error && "is-invalid",
-            !selectedOption && "text-body-secondary"
+            controlClasses,
+            "flex h-10 items-center justify-between gap-2 text-left",
+            !selectedOption && "text-muted"
           )}
         >
-          <span className="text-truncate">{selectedOption ? selectedOption.label : placeholder}</span>
-          <span className="d-flex align-items-center gap-1 flex-shrink-0 text-body-secondary">
+          <span className="truncate">{selectedOption ? selectedOption.label : placeholder}</span>
+          <span className="flex shrink-0 items-center gap-1 text-muted">
             {clearable && selectedOption && !disabled && (
               <span
                 role="button"
@@ -141,19 +149,19 @@ export function Combobox({
                   e.stopPropagation();
                   selectOption(null);
                 }}
-                className="px-1"
+                className="rounded p-0.5 hover:bg-surface-2 hover:text-fg"
               >
                 ✕
               </span>
             )}
-            <svg width="16" height="16" style={{ transform: open ? "rotate(180deg)" : undefined, transition: "transform 150ms ease" }} viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+            <svg className={cn("size-4 transition-transform", open && "rotate-180")} viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
               <path fillRule="evenodd" d="M5.22 8.22a.75.75 0 0 1 1.06 0L10 11.94l3.72-3.72a.75.75 0 1 1 1.06 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L5.22 9.28a.75.75 0 0 1 0-1.06Z" clipRule="evenodd" />
             </svg>
           </span>
         </button>
 
         {open && (
-          <div className="seip-menu w-100 p-2">
+          <div className="absolute z-50 mt-1 w-full rounded-ui border border-border bg-surface p-1.5 shadow-lg animate-ui-pop-in">
             <input
               ref={searchRef}
               type="search"
@@ -165,11 +173,14 @@ export function Combobox({
               onKeyDown={handleKeyDown}
               placeholder={searchPlaceholder}
               aria-label={searchPlaceholder}
-              className="form-control form-control-sm mb-2"
+              className={cn(
+                "mb-1.5 h-8 w-full rounded-md border border-border bg-surface-2/60 px-2.5 text-sm text-fg placeholder:text-muted",
+                focusRing
+              )}
             />
-            <ul id={listboxId} role="listbox" className="list-unstyled mb-0 overflow-auto" style={{ maxHeight: "14rem" }}>
+            <ul id={listboxId} role="listbox" className="max-h-56 overflow-y-auto space-y-0.5">
               {filtered.length === 0 ? (
-                <li className="px-2 py-2 text-center small text-body-secondary">{emptyText}</li>
+                <li className="px-2.5 py-2 text-center text-xs text-muted">{emptyText}</li>
               ) : (
                 filtered.map((opt, idx) => {
                   const isSelected = opt.value === currentValue;
@@ -182,17 +193,17 @@ export function Combobox({
                         onMouseEnter={() => setActiveIndex(idx)}
                         onClick={() => selectOption(opt)}
                         className={cn(
-                          "seip-menu-item justify-content-between",
-                          isActive && "active",
-                          isSelected && "fw-semibold text-primary"
+                          "flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-sm transition-colors disabled:opacity-50",
+                          isActive ? "bg-surface-2 text-fg" : "text-fg",
+                          isSelected && "font-medium text-primary"
                         )}
                       >
-                        <span className="flex-grow-1 text-truncate">
-                          <span className="d-block text-truncate">{opt.label}</span>
-                          {opt.description && <span className="d-block text-truncate small text-body-secondary">{opt.description}</span>}
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate">{opt.label}</span>
+                          {opt.description && <span className="block truncate text-xs text-muted">{opt.description}</span>}
                         </span>
                         {isSelected && (
-                          <svg width="16" height="16" className="flex-shrink-0 text-primary" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                          <svg className="size-4 shrink-0 text-primary" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
                             <path fillRule="evenodd" d="M16.704 4.153a.75.75 0 0 1 .143 1.052l-8 10.5a.75.75 0 0 1-1.127.075l-4.5-4.5a.75.75 0 0 1 1.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 0 1 1.05-.143Z" clipRule="evenodd" />
                           </svg>
                         )}

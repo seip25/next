@@ -1,18 +1,51 @@
 "use client";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { cn } from "./utils";
+import { cn, focusRing } from "./utils";
 import { Input } from "./input";
 import { Select } from "./select";
-import { Button, buttonClasses } from "./button";
+import { Button } from "./button";
 import { Pagination } from "./pagination";
 import { Skeleton } from "./skeleton";
 import { EmptyState } from "./empty-state";
 import { Spinner } from "./spinner";
 import { Dropdown } from "./dropdown";
+import { buttonClasses } from "./button";
 import { useConfirmOptional } from "./modal";
 import { useToastOptional } from "./toast";
 import Link from "next/link";
+
+/*
+ * Responsive DataTable: search, column filters, sorting, pagination, row selection, CSV export.
+ * Desktop renders a <table>; below `md` every row becomes a card (no horizontal scroll).
+ *
+ * Modes
+ *  - "client" (default): pass all rows in `data`; everything happens in the browser.
+ *  - "url": state lives in the URL (?q=&page=&limit=&sort=&dir=&f_<col>=). The Server Component page
+ *           reads it with TableQuery.parse(searchParams) and passes `data`, `total` and `query`.
+ *           Shareable links, back button and SSR work out of the box.
+ *  - "server": controlled; you get onQueryChange(query) and pass `data`, `total`, `loading`.
+ *
+ * Column definition
+ *  { key: "email", header: "Email", sortable: true, searchable: true,
+ *    filter: { type: "select", options: ["admin", "user"] | [{ value, label }] | "auto" } | { type: "text" },
+ *    render: (row, value) => <a href={`mailto:${value}`}>{value}</a>,
+ *    accessor: (row) => row.profile.email,   // computed value (client mode)
+ *    exportValue: (row) => row.email,       // CSV value
+ *    align: "left" | "center" | "right", width: "8rem", primary: true (card title on mobile),
+ *    hideOnMobile: true, className, headerClassName }
+ *
+ * Row actions (view / edit / delete…) — rendered as a last column on desktop and as a button row on mobile cards:
+ *  rowActions={[
+ *    { label: "Ver", href: (row) => `/users/${row.id}` },                       // link (next/link)
+ *    { label: "Editar", onClick: (row) => openEditor(row) },                     // any function
+ *    { label: "Eliminar", danger: true, confirm: (row) => ({ title: `¿Eliminar ${row.name}?` }),
+ *      onClick: (row) => deleteUser(row.id), successMessage: "Usuario eliminado" }, // Server Action
+ *  ]}
+ *  Action fields: label, icon, href(row) | onClick(row), danger, variant, confirm (true | object | (row) => object),
+ *    successMessage, hidden(row), disabled(row), refresh (default true outside client mode), target.
+ *  rowActionsMode: "auto" (buttons if <= 3 actions, else "⋯" menu) | "buttons" | "icons" | "menu".
+ */
 
 const DEFAULT_LABELS = {
   search: "Buscar…",
@@ -42,6 +75,7 @@ function compare(a, b) {
 function toCsv(rows, columns) {
   const esc = (v) => {
     let s = v == null ? "" : v instanceof Date ? v.toISOString() : typeof v === "object" ? JSON.stringify(v) : String(v);
+    // Neutralize spreadsheet formula injection (=, +, -, @, tab, CR).
     if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
     return /[",\n\r;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
@@ -78,8 +112,14 @@ function queryToSearch(query, baseSearch = "") {
 }
 
 /**
- * Responsive Material DataTable (Bootstrap 5 + @seip/bootstrap-material).
- * Desktop renders `.mdl-table-card` + `.table.mdl-table`; below `md` each row renders as a stacked card.
+ * @param {{
+ *   columns: any[], data?: any[], rowKey?: string | ((row: any) => any), mode?: "client"|"url"|"server",
+ *   total?: number, query?: {page?: number, limit?: number, search?: string, sort?: string, dir?: "asc"|"desc", filters?: Record<string, any>},
+ *   onQueryChange?: (q: any) => void, loading?: boolean, searchable?: boolean, pageSize?: number, pageSizeOptions?: number[],
+ *   selectable?: boolean, onSelectionChange?: (rows: any[]) => void, bulkActions?: (rows: any[], clear: () => void) => any,
+ *   actions?: any, exportable?: boolean | string, onRowClick?: (row: any) => void, emptyState?: any,
+ *   dense?: boolean, striped?: boolean, stickyHeader?: boolean, labels?: Partial<typeof DEFAULT_LABELS>, className?: string, caption?: string
+ * }} props
  */
 export function DataTable({
   columns = [],
@@ -131,6 +171,7 @@ export function DataTable({
 
   const keyOf = (row, i) => (typeof rowKey === "function" ? rowKey(row) : row?.[rowKey] ?? i);
 
+  // Sync query & search input when initialQuery changes externally (e.g. browser Back/Forward in url mode).
   const serializedInitial = initialQuery ? JSON.stringify(initialQuery) : "";
   useEffect(() => {
     if (!initialQuery || mode === "client") return;
@@ -151,12 +192,14 @@ export function DataTable({
     setSearchInput(merged.search || "");
   }, [serializedInitial, mode, pageSize]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Debounced search.
   useEffect(() => {
     if (searchInput === (query.search || "")) return;
     const t = setTimeout(() => setQuery((q) => ({ ...q, search: searchInput, page: 1 })), mode === "client" ? 150 : 350);
     return () => clearTimeout(t);
   }, [searchInput]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Propagate query changes in url/server modes (skip initial render and external URL syncs).
   useEffect(() => {
     if (first.current) {
       first.current = false;
@@ -173,6 +216,7 @@ export function DataTable({
     }
   }, [query]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Client-side pipeline.
   const processed = useMemo(() => {
     if (mode !== "client") return data;
     let rows = data;
@@ -215,6 +259,7 @@ export function DataTable({
     );
   };
 
+  // Selection keeps row objects in a Map so cross-page bulkActions receives all selected rows.
   const selectedRows = useMemo(() => [...selected.values()], [selected]);
   useEffect(() => {
     onSelectionChange?.(selectedRows);
@@ -243,13 +288,15 @@ export function DataTable({
     return [...values].sort(compare).map(String);
   };
 
-  const align = (col) => (col.align === "right" ? "text-end" : col.align === "center" ? "text-center" : "text-start");
+  const align = (col) => (col.align === "right" ? "text-right" : col.align === "center" ? "text-center" : "text-left");
   const cell = (row, col, k) => {
     if (col.isActions) return renderRowActions(row, k);
     const value = getValue(row, col);
-    return col.render ? col.render(row, value) : value == null || value === "" ? <span className="text-body-secondary">—</span> : String(value);
+    return col.render ? col.render(row, value) : value == null || value === "" ? <span className="text-muted">—</span> : String(value);
   };
+  const pad = dense ? "px-3 py-1.5" : "px-4 py-3";
 
+  // ---- Row actions ----------------------------------------------------------
   const confirm = useConfirmOptional();
   const toast = useToastOptional();
   const [busy, setBusy] = useState(null);
@@ -304,39 +351,25 @@ export function DataTable({
     }
     const iconsOnly = rowActionsMode === "icons" && !forceButtons;
     return (
-      <div className={cn("d-flex flex-wrap align-items-center gap-1", forceButtons ? "justify-content-start" : "justify-content-end")}>
+      <div className={cn("flex flex-wrap items-center gap-1", forceButtons ? "justify-start" : "justify-end")}>
         {list.map((a) => {
-          const variant = a.variant || (a.danger ? "danger-ghost" : "flat-primary");
+          const variant = a.variant || (a.danger ? "danger-ghost" : "outline");
           const cls = buttonClasses({ variant, size: iconsOnly && a.icon ? "icon-sm" : "xs" });
           const content = iconsOnly && a.icon ? a.icon : <>{a.icon}{a.label}</>;
           const disabled = a.disabled?.(row);
           if (a.href) {
             return (
-              <Link
-                key={a.label}
-                href={a.href(row)}
-                target={a.target}
-                aria-label={a.label}
-                title={iconsOnly ? a.label : undefined}
-                aria-disabled={disabled || undefined}
-                className={cls}
-                onClick={(e) => e.stopPropagation()}
-              >
+              <Link key={a.label} href={a.href(row)} target={a.target} aria-label={a.label} title={iconsOnly ? a.label : undefined}
+                aria-disabled={disabled || undefined} className={cls} onClick={(e) => e.stopPropagation()}>
                 {content}
               </Link>
             );
           }
           const isBusy = busy === `${k}:${a.label}`;
           return (
-            <button
-              key={a.label}
-              type="button"
-              aria-label={a.label}
-              title={iconsOnly ? a.label : undefined}
-              disabled={disabled || isBusy}
-              className={cls}
-              onClick={(e) => { e.stopPropagation(); runAction(a, row, k); }}
-            >
+            <button key={a.label} type="button" aria-label={a.label} title={iconsOnly ? a.label : undefined}
+              disabled={disabled || isBusy} className={cls}
+              onClick={(e) => { e.stopPropagation(); runAction(a, row, k); }}>
               {isBusy ? <Spinner size="xs" label="" /> : null}
               {content}
             </button>
@@ -347,7 +380,7 @@ export function DataTable({
   };
 
   const actionsColumn = rowActions?.length
-    ? { key: "__actions", header: <span className="visually-hidden">{labels.actions}</span>, align: "right", searchable: false, export: false, hideOnMobile: true, isActions: true }
+    ? { key: "__actions", header: <span className="sr-only">{labels.actions}</span>, align: "right", searchable: false, export: false, hideOnMobile: true, isActions: true }
     : null;
   const allColumns = actionsColumn ? [...columns, actionsColumn] : columns;
   const primaryCol = columns.find((c) => c.primary) || columns[0];
@@ -360,7 +393,7 @@ export function DataTable({
   const SortIcon = ({ col }) => {
     const active = query.sort === col.key;
     return (
-      <svg width="14" height="14" className={cn("flex-shrink-0", active ? "text-primary" : "text-body-secondary opacity-75")} viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+      <svg className={cn("size-3.5 shrink-0", active ? "text-fg" : "text-muted/60")} viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
         {active && query.dir === "desc" ? (
           <path d="M10 14l-4-5h8l-4 5Z" />
         ) : active ? (
@@ -373,57 +406,50 @@ export function DataTable({
   };
 
   return (
-    <div className={cn("d-flex flex-column gap-3", className)}>
+    <div className={cn("space-y-3", className)}>
       {/* Toolbar */}
       {(searchable || filterCols.length > 0 || actions || exportable) && (
-        <div className="d-flex flex-column flex-sm-row flex-wrap align-items-sm-end gap-2">
+        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-end">
           {searchable && (
-            <div style={{ minWidth: "15rem" }}>
-              <Input
-                type="search"
-                size="sm"
-                className="mb-0"
-                aria-label={labels.search}
-                placeholder={labels.search}
-                value={searchInput}
-                onChange={(e) => setSearchInput(e.target.value)}
-                leftIcon={
-                  <svg width="15" height="15" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-                    <path fillRule="evenodd" d="M9 3.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11ZM2 9a7 7 0 1 1 12.45 4.39l3.08 3.08a.75.75 0 1 1-1.06 1.06l-3.08-3.08A7 7 0 0 1 2 9Z" clipRule="evenodd" />
-                  </svg>
-                }
-              />
-            </div>
+            <Input
+              type="search"
+              aria-label={labels.search}
+              placeholder={labels.search}
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              className="sm:w-64"
+              leftIcon={
+                <svg className="size-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fillRule="evenodd" d="M9 3.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11ZM2 9a7 7 0 1 1 12.45 4.39l3.08 3.08a.75.75 0 1 1-1.06 1.06l-3.08-3.08A7 7 0 0 1 2 9Z" clipRule="evenodd" /></svg>
+              }
+            />
           )}
           {filterCols.map((col) =>
             col.filter.type === "text" ? (
-              <div key={col.key} style={{ minWidth: "11rem" }}>
-                <Input
-                  size="sm"
-                  className="mb-0"
-                  aria-label={col.filter.label || col.header}
-                  placeholder={col.filter.label || (typeof col.header === "string" ? col.header : col.key)}
-                  value={query.filters?.[col.key] ?? ""}
-                  onChange={(e) => update({ filters: { ...query.filters, [col.key]: e.target.value }, page: 1 })}
-                />
-              </div>
+              <Input
+                key={col.key}
+                aria-label={col.filter.label || col.header}
+                placeholder={col.filter.label || (typeof col.header === "string" ? col.header : col.key)}
+                value={query.filters?.[col.key] ?? ""}
+                onChange={(e) => update({ filters: { ...query.filters, [col.key]: e.target.value }, page: 1 })}
+                className="sm:w-44"
+              />
             ) : (
-              <div key={col.key} style={{ minWidth: "12rem" }}>
-                <Select
-                  size="sm"
-                  aria-label={col.filter.label || col.header}
-                  placeholder={`${col.filter.label || col.header}: ${labels.all}`}
-                  options={filterOptions(col)}
-                  value={query.filters?.[col.key] ?? ""}
-                  onChange={(e) => update({ filters: { ...query.filters, [col.key]: e.target.value }, page: 1 })}
-                />
-              </div>
+              <Select
+                key={col.key}
+                aria-label={col.filter.label || col.header}
+                placeholder={`${col.filter.label || col.header}: ${labels.all}`}
+                options={filterOptions(col)}
+                value={query.filters?.[col.key] ?? ""}
+                onChange={(e) => update({ filters: { ...query.filters, [col.key]: e.target.value }, page: 1 })}
+                className="sm:w-48"
+              />
             )
           )}
           {hasActiveFilters && (
             <Button
-              variant="flat"
+              variant="ghost"
               size="sm"
+              className="self-start sm:self-auto sm:mb-1"
               onClick={() => {
                 setSearchInput("");
                 update({ search: "", filters: {}, page: 1 });
@@ -432,7 +458,7 @@ export function DataTable({
               {labels.clear}
             </Button>
           )}
-          <div className="d-flex align-items-center gap-2 ms-sm-auto">
+          <div className="flex items-center gap-2 sm:ml-auto">
             {loading && <Spinner size="sm" />}
             {exportable && (
               <Button variant="outline" size="sm" onClick={exportCsv}>
@@ -446,33 +472,23 @@ export function DataTable({
 
       {/* Bulk actions */}
       {selectable && selected.size > 0 && (
-        <div className="alert alert-primary d-flex flex-wrap align-items-center gap-3 py-2 mb-0 small">
-          <span className="fw-semibold">{labels.selected(selected.size)}</span>
+        <div className="flex flex-wrap items-center gap-3 rounded-ui border border-primary/30 bg-primary/5 px-4 py-2 text-sm">
+          <span className="font-medium">{labels.selected(selected.size)}</span>
           {bulkActions?.(selectedRows, clearSelection)}
-          <button type="button" className="btn-close btn-sm ms-auto" aria-label="Limpiar selección" onClick={clearSelection} />
+          <button type="button" className="ml-auto text-muted hover:text-fg" onClick={clearSelection}>✕</button>
         </div>
       )}
 
-      {/* Material Table Card */}
-      <div className={cn("mdl-table-card", loading && rows.length > 0 && "opacity-75")}>
+      <div className={cn("relative rounded-ui border border-border bg-surface", loading && rows.length > 0 && "opacity-60 transition-opacity")}>
         {/* Desktop table */}
-        <div
-          className="table-responsive d-none d-md-block"
-          style={stickyHeader ? { maxHeight: "70vh", overflowY: "auto" } : undefined}
-        >
-          <table className={cn("table mdl-table align-middle mb-0", dense && "table-sm", striped && "table-striped")}>
-            {caption && <caption className="visually-hidden">{caption}</caption>}
-            <thead className={stickyHeader ? "sticky-top" : undefined}>
+        <div className={cn("hidden overflow-x-auto md:block", stickyHeader && "max-h-[70vh] overflow-y-auto")}>
+          <table className="w-full border-collapse text-sm">
+            {caption && <caption className="sr-only">{caption}</caption>}
+            <thead className={cn("bg-surface-2/60 text-xs uppercase tracking-wide text-muted", stickyHeader && "sticky top-0 z-10 bg-surface-2")}>
               <tr>
                 {selectable && (
-                  <th style={{ width: "2.5rem" }}>
-                    <input
-                      type="checkbox"
-                      aria-label="Seleccionar página"
-                      checked={allOnPage}
-                      onChange={toggleAll}
-                      className="form-check-input m-0"
-                    />
+                  <th className={cn(pad, "w-10")}>
+                    <input type="checkbox" aria-label="Seleccionar página" checked={allOnPage} onChange={toggleAll} className="size-4 accent-primary" />
                   </th>
                 )}
                 {allColumns.map((col) => (
@@ -481,18 +497,15 @@ export function DataTable({
                     scope="col"
                     style={col.width ? { width: col.width } : undefined}
                     aria-sort={query.sort === col.key ? (query.dir === "desc" ? "descending" : "ascending") : undefined}
-                    className={cn(align(col), col.headerClassName)}
+                    className={cn(pad, "font-medium", align(col), col.headerClassName)}
                   >
                     {col.sortable ? (
                       <button
                         type="button"
                         onClick={() => toggleSort(col)}
-                        className={cn(
-                          "btn btn-link p-0 text-decoration-none text-reset d-inline-flex align-items-center gap-1 fw-medium small",
-                          col.align === "right" && "flex-row-reverse"
-                        )}
+                        className={cn("inline-flex items-center gap-1 rounded uppercase hover:text-fg", focusRing, col.align === "right" && "flex-row-reverse")}
                       >
-                        <span>{col.header}</span>
+                        {col.header}
                         <SortIcon col={col} />
                       </button>
                     ) : (
@@ -502,14 +515,14 @@ export function DataTable({
                 ))}
               </tr>
             </thead>
-            <tbody>
+            <tbody className="divide-y divide-border">
               {loading && rows.length === 0
                 ? Array.from({ length: Math.min(query.limit, 5) }, (_, i) => (
                     <tr key={`s${i}`}>
-                      {selectable && <td />}
+                      {selectable && <td className={pad} />}
                       {allColumns.map((col) => (
-                        <td key={col.key ?? col.header}>
-                          <Skeleton style={{ height: "1rem", width: "75%" }} />
+                        <td key={col.key ?? col.header} className={pad}>
+                          <Skeleton className="h-4 w-3/4" />
                         </td>
                       ))}
                     </tr>
@@ -520,26 +533,20 @@ export function DataTable({
                       <tr
                         key={k}
                         onClick={onRowClick ? () => onRowClick(row) : undefined}
-                        style={onRowClick ? { cursor: "pointer" } : undefined}
-                        className={selected.has(k) ? "table-active" : undefined}
+                        className={cn(
+                          "transition-colors hover:bg-surface-2/50",
+                          striped && "even:bg-surface-2/30",
+                          onRowClick && "cursor-pointer",
+                          selected.has(k) && "bg-primary/5"
+                        )}
                       >
                         {selectable && (
-                          <td onClick={(e) => e.stopPropagation()}>
-                            <input
-                              type="checkbox"
-                              aria-label="Seleccionar fila"
-                              checked={selected.has(k)}
-                              onChange={() => toggleOne(k, row)}
-                              className="form-check-input m-0"
-                            />
+                          <td className={pad} onClick={(e) => e.stopPropagation()}>
+                            <input type="checkbox" aria-label="Seleccionar fila" checked={selected.has(k)} onChange={() => toggleOne(k, row)} className="size-4 accent-primary" />
                           </td>
                         )}
                         {allColumns.map((col) => (
-                          <td
-                            key={col.key ?? col.header}
-                            className={cn(align(col), col.className)}
-                            onClick={col.isActions ? (e) => e.stopPropagation() : undefined}
-                          >
+                          <td key={col.key ?? col.header} className={cn(pad, align(col), col.className)} onClick={col.isActions ? (e) => e.stopPropagation() : undefined}>
                             {cell(row, col, k)}
                           </td>
                         ))}
@@ -550,13 +557,13 @@ export function DataTable({
           </table>
         </div>
 
-        {/* Mobile responsive cards */}
-        <ul className="list-group list-group-flush d-md-none">
+        {/* Mobile cards */}
+        <ul className="divide-y divide-border md:hidden">
           {loading && rows.length === 0
             ? Array.from({ length: 3 }, (_, i) => (
-                <li key={`s${i}`} className="list-group-item d-flex flex-column gap-2 py-3">
-                  <Skeleton style={{ height: "1rem", width: "50%" }} />
-                  <Skeleton style={{ height: "1rem", width: "75%" }} />
+                <li key={`s${i}`} className="space-y-2 p-4">
+                  <Skeleton className="h-4 w-1/2" />
+                  <Skeleton className="h-4 w-3/4" />
                 </li>
               ))
             : rows.map((row, i) => {
@@ -565,10 +572,9 @@ export function DataTable({
                   <li
                     key={k}
                     onClick={onRowClick ? () => onRowClick(row) : undefined}
-                    style={onRowClick ? { cursor: "pointer" } : undefined}
-                    className={cn("list-group-item py-3", selected.has(k) && "bg-primary-subtle")}
+                    className={cn("p-4", onRowClick && "cursor-pointer active:bg-surface-2", selected.has(k) && "bg-primary/5")}
                   >
-                    <div className="d-flex align-items-start gap-2 mb-2">
+                    <div className="mb-2 flex items-start gap-3">
                       {selectable && (
                         <input
                           type="checkbox"
@@ -576,48 +582,43 @@ export function DataTable({
                           checked={selected.has(k)}
                           onClick={(e) => e.stopPropagation()}
                           onChange={() => toggleOne(k, row)}
-                          className="form-check-input mt-1"
+                          className="mt-0.5 size-4 accent-primary"
                         />
                       )}
-                      <div className="flex-grow-1 fw-semibold">{primaryCol && cell(row, primaryCol)}</div>
+                      <div className="flex-1 font-medium">{primaryCol && cell(row, primaryCol)}</div>
                     </div>
-                    <div className="d-flex flex-column gap-1 small">
+                    <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
                       {columns
                         .filter((c) => c !== primaryCol && !c.hideOnMobile)
                         .map((col) => (
-                          <div key={col.key ?? col.header} className="d-flex justify-content-between gap-3">
-                            <span className="text-body-secondary">{col.header}</span>
-                            <span className="text-end text-break">{cell(row, col)}</span>
+                          <div key={col.key ?? col.header} className="contents">
+                            <dt className="text-muted">{col.header}</dt>
+                            <dd className="min-w-0 break-words text-right">{cell(row, col)}</dd>
                           </div>
                         ))}
-                    </div>
-                    {rowActions?.length > 0 && (
-                      <div className="mt-3 pt-2 border-top">{renderRowActions(row, k, true)}</div>
-                    )}
+                    </dl>
+                    {rowActions?.length > 0 && <div className="mt-3 border-t border-border pt-3">{renderRowActions(row, k, true)}</div>}
                   </li>
                 );
               })}
         </ul>
 
-        {!loading && rows.length === 0 && (
-          emptyState ?? <EmptyState title={labels.empty} description={hasActiveFilters ? labels.emptyDescription : undefined} />
-        )}
+        {!loading && rows.length === 0 && (emptyState ?? <EmptyState title={labels.empty} description={hasActiveFilters ? labels.emptyDescription : undefined} />)}
       </div>
 
       {/* Footer */}
-      <div className="d-flex flex-column-reverse flex-sm-row align-items-center justify-content-between gap-2 small text-body-secondary">
-        <div className="d-flex align-items-center gap-3">
-          <span className="seip-tabular">{labels.showing(from, to, total)}</span>
+      <div className="flex flex-col-reverse items-center justify-between gap-3 text-sm text-muted sm:flex-row">
+        <div className="flex items-center gap-3">
+          <span className="tabular-nums">{labels.showing(from, to, total)}</span>
           {pageSizeOptions?.length > 1 && (
-            <div style={{ width: "5rem" }}>
-              <Select
-                aria-label={labels.rowsPerPage}
-                size="sm"
-                value={query.limit}
-                options={pageSizeOptions}
-                onChange={(e) => update({ limit: Number(e.target.value), page: 1 })}
-              />
-            </div>
+            <Select
+              aria-label={labels.rowsPerPage}
+              size="sm"
+              value={query.limit}
+              options={pageSizeOptions}
+              onChange={(e) => update({ limit: Number(e.target.value), page: 1 })}
+              className="w-20"
+            />
           )}
         </div>
         <Pagination page={page} totalPages={totalPages} onPageChange={(p) => update({ page: p })} />
