@@ -40,7 +40,8 @@ export function CardBody({ className, ...props }) {
 }
 
 export function CardFooter({ className, ...props }) {
-  return <div className={cn("flex items-center justify-end gap-2 border-t border-border px-5 py-3", className)} {...props} />;
+  const hasJustify = typeof className === "string" && /\bjustify-/.test(className);
+  return <div className={cn("flex items-center gap-2 border-t border-border px-5 py-3", !hasJustify && "justify-end", className)} {...props} />;
 }
 
 /** KPI / stat card: <StatCard label="Ventas" value="$12.400" delta="+8%" trend="up" /> */

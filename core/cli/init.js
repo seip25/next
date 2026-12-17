@@ -3,7 +3,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import colors from "../util/colors.js";
-import { makeUi, bootstrapMaterialOutdated, BOOTSTRAP_MATERIAL_SPEC, FONT_IMPORTS, missingFontPackages } from "./ui.js";
+import { makeUi, UI_THEME_NAMES } from "./ui.js";
 import { makeAuth } from "./auth.js";
 import { setupAdmin } from "./admin.js";
 import { makeSeo } from "./seo.js";
@@ -136,7 +136,7 @@ function ensureLayoutHints(cwd, hasSrc, ui = true) {
     fs.writeFileSync(
       globalsPath,
       ui
-        ? `${FONT_IMPORTS.join("\n")}\n@import "bootstrap/dist/css/bootstrap.min.css";\n@import "@seip/bootstrap-material/css/min";\n@import "../ui/theme.css";\n`
+        ? '@import "tailwindcss";\n@import "../ui/theme.css";\n'
         : "/* Estilos globales */\n",
       "utf8"
     );
@@ -174,11 +174,6 @@ function ensureRootLayout(cwd, hasSrc, uiDir) {
   }
   if (!/suppressHydrationWarning/.test(patched)) {
     patched = patched.replace(/<html\b/, "<html suppressHydrationWarning");
-  }
-  // Bootstrap sets `scroll-behavior: smooth` on :root; Next.js asks for this attribute so route
-  // changes don't animate the scroll.
-  if (!/data-scroll-behavior/.test(patched)) {
-    patched = patched.replace(/<html\b([^>]*)>/, '<html$1 data-scroll-behavior="smooth">');
   }
   const importRe = /^import\s+(?:[\s\S]*?\bfrom\s+)?["'][^"']+["']\s*;?[ \t]*(?:\r?\n|$)/gm;
   const importMatches = [...patched.matchAll(importRe)];
@@ -223,10 +218,10 @@ function ensureAgentGuides(cwd, appName, hasSrc, force = false) {
 
   const agentsMd = `# AGENTS.md — ${appName}
 
-Proyecto Next.js 16 construido con \`@seip/nextjs\` y **Bootstrap 5.3 + \`@seip/bootstrap-material\`** (sin Tailwind CSS).
+Proyecto Next.js 16 construido con \`@seip/nextjs\` y **Tailwind CSS v4 (estilo shadcn con temas configurables)**.
 
 ## Convenciones del proyecto
-- **UI**: Usar componentes de \`@/${basePrefix ? "ui" : "ui"}\` y clases de Bootstrap 5.3 + \`@seip/bootstrap-material\`. No instalar ni usar Tailwind CSS.
+- **UI**: Usar componentes de \`@/ui\` y tokens semánticos de \`${basePrefix}ui/theme.css\` (\`bg-surface\`, \`bg-surface-2\`, \`text-fg\`, \`text-muted\`, \`border-border\`, \`bg-primary\`, \`text-primary-fg\`). Para cambiar el color de acento usa \`data-theme="emerald|teal|blue|indigo|..."\` en \`<html>\` o \`npx seip make:ui --theme=<color> --force\`.
 - **Modelos y BD**: Definir modelos en \`${basePrefix}models/\` extendiendo \`Model\` de \`@seip/nextjs/model\`. Generar cambios con \`npx seip make:migration\` y aplicar con \`npx seip migrate\`.
 - **Auth y SEO**: Rutas de autenticación en \`/auth/*\`, área privada en \`/dashboard/*\` y administración en \`/admin/*\` (protegidas en \`${basePrefix}proxy.js\` con \`Auth.handleProxy\` y excluidas en \`robots.txt\` / \`sitemap.xml\`).
 - **Caché**: Usar \`Cache\` de \`@seip/nextjs/cache\` (siempre prefijado con \`${appName}\` vía \`CACHE_PREFIX\`).
@@ -234,7 +229,7 @@ Proyecto Next.js 16 construido con \`@seip/nextjs\` y **Bootstrap 5.3 + \`@seip/
 - **Desktop**: Si el proyecto usa Electron, configurar \`desktop/seip.desktop.json\` y sincronizar con \`npx seip desktop:sync\`.
 
 ## Skill de referencia
-- \`.agents/skills/seip-nextjs/SKILL.md\`: Guía práctica de UI Material, Models, Auth/2FA, Cache, Admin y Deploy.
+- \`.agents/skills/seip-nextjs/SKILL.md\`: Guía práctica de UI Tailwind v4, Models, Auth/2FA, Cache, Admin y Deploy.
 `;
 
   const claudeMd = `# CLAUDE.md
@@ -246,15 +241,16 @@ Lee y sigue las convenciones definidas en [AGENTS.md](./AGENTS.md) y la skill en
 name: seip-nextjs
 description: >-
   Usage guide for building pages, models, Server Actions, Auth/2FA, Admin views, Cache,
-  VPS deploy, and Electron Desktop routes in this @seip/nextjs + Bootstrap Material project.
+  VPS deploy, and Electron Desktop routes in this @seip/nextjs + Tailwind CSS v4 project.
 ---
 
 # Guía de desarrollo con @seip/nextjs
 
-## UI (Bootstrap 5.3 + @seip/bootstrap-material)
+## UI (Tailwind CSS v4 estilo shadcn)
 - Importa componentes desde \`@/ui\` (\`Button\`, \`Input\`, \`Select\`, \`Card\`, \`CardHeader\`, \`CardBody\`, \`CardFooter\`, \`DataTable\`, \`Modal\`, \`Drawer\`, \`Alert\`, \`Badge\`, \`ThemeToggle\`).
-- Usa \`<Input material />\` para campos flotantes subrayados MDL, \`variant="link"\` / \`"link-accent"\` para botones de acción en \`CardFooter\`, y \`.mdl-appbar.seip-appbar-accent\` en barras de navegación.
-- No agregues clases de Tailwind CSS ni \`postcss.config.mjs\`.
+- Usa \`buttonClasses({ variant, size })\` en \`<Link>\` en lugar de anidar \`<Button>\` dentro de \`<Link>\`.
+- Personaliza la paleta con \`npx seip make:ui --theme=emerald --force\` o \`<html data-theme="...">\` (\`zinc\`, \`slate\`, \`green\`, \`emerald\`, \`teal\`, \`blue\`, \`indigo\`, \`violet\`, \`rose\`, \`amber\`, \`orange\`).
+- No agregues Bootstrap ni clases \`mdl-\` / \`material-icons\`.
 
 ## Modelos, Server Actions y Caché
 - Crea modelos con \`npx seip make:model <Name>\` y CRUDs con \`npx seip make:crud <Model> --auth\`.
@@ -262,7 +258,7 @@ description: >-
 - Usa \`Cache.remember(key, ttl, fn, { tags })\` y \`Cache.revalidate(tags, "max")\` (prefijo automático \`${appName}:\`).
 
 ## Comandos frecuentes
-- \`npx seip doctor\` — Diagnóstico de Node, \`JWT_SECRET\`, BD, Caché, Bootstrap Material y proxy.
+- \`npx seip doctor\` — Diagnóstico de Node, \`JWT_SECRET\`, BD, Caché, Tailwind CSS v4 y proxy.
 - \`npx seip make:auth\` — Scaffold \`/auth/*\` + \`/dashboard/*\` con 2FA TOTP.
 - \`npx seip admin --user "admin@..." --password "..."\` — Panel \`/admin\` con 2FA QR en terminal.
 - \`npx seip deploy\` — Empaquetado \`deploy/<version>/\` + deploy SSH/SCP a VPS.
@@ -355,7 +351,7 @@ export const metadata = {
 
 export default function RootLayout({ children }) {
   return (
-    <html lang="es" suppressHydrationWarning data-scroll-behavior="smooth">${head}
+    <html lang="es" suppressHydrationWarning>${head}
       <body>
         ${body}
       </body>
@@ -369,18 +365,20 @@ export default function RootLayout({ children }) {
 
   if (!hasFile("page")) {
     const links = [];
-    if (auth) links.push(`        <Link className="btn btn-primary" href="/auth/login">Iniciar sesión</Link>`);
-    if (auth) links.push(`        <Link className="btn btn-outline-secondary" href="/auth/register">Crear cuenta</Link>`);
-    if (admin) links.push(`        <Link className="btn btn-outline-secondary" href="/admin">Panel admin</Link>`);
+    if (auth) links.push(`        <Link className="inline-flex h-9 items-center justify-center rounded-ui bg-primary px-4 text-sm font-medium text-primary-fg hover:bg-primary/90" href="/auth/login">Iniciar sesión</Link>`);
+    if (auth) links.push(`        <Link className="inline-flex h-9 items-center justify-center rounded-ui border border-border bg-surface px-4 text-sm font-medium text-fg hover:bg-surface-2" href="/auth/register">Crear cuenta</Link>`);
+    if (admin) links.push(`        <Link className="inline-flex h-9 items-center justify-center rounded-ui border border-border bg-surface px-4 text-sm font-medium text-fg hover:bg-surface-2" href="/admin">Panel admin</Link>`);
     const page = `import Link from "next/link";
 
 export default function Home() {
   return (
-    <main className="container py-5" style={{ maxWidth: "48rem" }}>
-      <h1 className="h3 fw-semibold mb-2">${title.replace(/[<>{}]/g, "")}</h1>
-      <p className="text-body-secondary mb-4">
-        Proyecto Next.js con @seip/nextjs y Bootstrap Material. Edita este archivo para empezar.
-      </p>${links.length ? `\n      <div className="d-flex flex-wrap gap-2">\n${links.join("\n")}\n      </div>` : ""}
+    <main className="mx-auto max-w-3xl px-6 py-16 space-y-6">
+      <div className="space-y-2">
+        <h1 className="text-2xl font-semibold tracking-tight text-fg">${title.replace(/[<>{}]/g, "")}</h1>
+        <p className="text-sm text-muted">
+          Proyecto Next.js con @seip/nextjs y Tailwind CSS v4. Edita este archivo para empezar.
+        </p>
+      </div>${links.length ? `\n      <div className="flex flex-wrap gap-2">\n${links.join("\n")}\n      </div>` : ""}
     </main>
   );
 }
@@ -403,6 +401,7 @@ async function resolveInitOptions(options, ctx, prompter, log) {
     port: String(options.port || "3000"),
     src: options.src ?? false,
     ui: options.ui !== false,
+    theme: options.theme || "zinc",
     auth: Boolean(options.auth),
     admin: Boolean(options.admin),
     adminUser: options.adminUser,
@@ -426,7 +425,13 @@ async function resolveInitOptions(options, ctx, prompter, log) {
   if (isNewProject && !rootAppExists && !fs.existsSync(path.join(cwd, "src"))) {
     resolved.src = await prompter.confirm("¿Usar carpeta src/ (src/app, src/models...)?", false);
   }
-  resolved.ui = await prompter.confirm("¿Incluir el UI Kit (Bootstrap 5.3 + Material)?", true);
+  resolved.ui = await prompter.confirm("¿Incluir el UI Kit (Tailwind CSS v4 estilo shadcn)?", true);
+  if (resolved.ui) {
+    const chosen = await prompter.ask(`  Color del tema (${UI_THEME_NAMES.join(", ")})`, resolved.theme);
+    resolved.theme = UI_THEME_NAMES.includes(String(chosen || "").trim().toLowerCase())
+      ? String(chosen).trim().toLowerCase()
+      : "zinc";
+  }
   resolved.auth = await prompter.confirm("¿Agregar Auth (login, registro, recuperar contraseña, 2FA y /dashboard)?", true);
   resolved.admin = await prompter.confirm("¿Agregar Panel Admin (/admin: métricas, caché, logs y modelos)?", true);
   if (resolved.admin) {
@@ -464,7 +469,7 @@ async function resolveInitOptions(options, ctx, prompter, log) {
   const yesNo = (v) => (v ? colors.green("sí") : colors.gray("no"));
   log(colors.bold("\nResumen:"));
   log(`  Proyecto: ${colors.bold(sanitizeSlug(resolved.name))}  ·  Puerto: ${resolved.port}${isNewProject ? `  ·  src/: ${yesNo(resolved.src)}` : ""}`);
-  log(`  UI Kit: ${yesNo(resolved.ui)}  ·  Auth: ${yesNo(resolved.auth)}  ·  Admin: ${yesNo(resolved.admin)}${resolved.adminUser ? ` (${resolved.adminUser}, 2FA ${resolved.twoFactor ? "sí" : "no"})` : ""}`);
+  log(`  UI Kit: ${yesNo(resolved.ui)}${resolved.ui ? ` (tema: ${resolved.theme})` : ""}  ·  Auth: ${yesNo(resolved.auth)}  ·  Admin: ${yesNo(resolved.admin)}${resolved.adminUser ? ` (${resolved.adminUser}, 2FA ${resolved.twoFactor ? "sí" : "no"})` : ""}`);
   log(`  SEO: ${yesNo(resolved.seo)}  ·  Electron: ${yesNo(resolved.desktop)}  ·  Guías IA: ${yesNo(resolved.agents)}  ·  Instalar: ${yesNo(resolved.install)}\n`);
   if (!(await prompter.confirm("¿Continuar?", true))) return null;
   return resolved;
@@ -476,7 +481,7 @@ async function resolveInitOptions(options, ctx, prompter, log) {
  * - Generates .env (with cryptographic JWT_SECRET) + .env.example + .gitignore rules
  * - Configures next.config with `output: "standalone"`
  * - Creates base structure (models/, services/, database/, logs/)
- * - Installs Bootstrap 5.3 + @seip/bootstrap-material UI kit (unless --no-ui)
+ * - Installs Tailwind CSS v4 shadcn-style UI kit (unless --no-ui)
  * - Optionally scaffolds Auth (--auth), Admin (--admin), SEO (--seo), Desktop (--desktop) and AI guides (--agents)
  * Interactive (`interactive: true` + TTY): asks for every option instead of reading flags.
  *
@@ -554,11 +559,11 @@ export async function runInit(options = {}) {
   const nextCfg = ensureNextConfig(cwd);
   const globals = ensureLayoutHints(cwd, hasSrc, opts.ui);
 
-  // 4. UI kit (Bootstrap 5.3 + @seip/bootstrap-material)
+  // 4. UI kit (Tailwind CSS v4 shadcn-style)
   let uiResult = null;
   let layoutResult = null;
   if (opts.ui) {
-    uiResult = makeUi([], { cwd, force, silent: true });
+    uiResult = makeUi([], { cwd, force, silent: true, theme: opts.theme });
     layoutResult = ensureRootLayout(cwd, hasSrc, uiResult.dir);
   }
 
@@ -640,9 +645,9 @@ export async function runInit(options = {}) {
   log(colors.green(`  [OK] Next config: ${nextCfg.file} (${nextCfg.status})`));
   log(colors.green(`  [OK] Carpetas base: ${relPosix(path.join(baseRoot, "models"))}, ${relPosix(path.join(baseRoot, "services"))}, database/, logs/`));
   if (gitignoreUpdated) log(colors.green("  [OK] .gitignore actualizado (.env, database/*.db, database/backups/, logs/, deploy/)"));
-  if (uiResult) log(colors.green(`  [OK] UI Kit Bootstrap Material copiado en ${relPosix(uiResult.dir)} (${uiResult.copied.length} archivos)`));
+  if (uiResult) log(colors.green(`  [OK] UI Kit Tailwind CSS v4 (tema '${uiResult.theme}') copiado en ${relPosix(uiResult.dir)} (${uiResult.copied.length} archivos)`));
   if (uiResult?.globalCssStatus === "reset") {
-    log(colors.green(`  [OK] ${uiResult.globalCss}: CSS de ejemplo de create-next-app reemplazado por Bootstrap Material (respaldo .bak)`));
+    log(colors.green(`  [OK] ${uiResult.globalCss}: CSS de ejemplo de create-next-app reemplazado por Tailwind CSS v4 + theme.css (respaldo .bak)`));
   }
   if (authResult) log(colors.green(`  [OK] Auth instalado (/auth/* + /dashboard/* + proxy.${authResult.proxyExt || "js"})`));
   if (adminResult) log(colors.green("  [OK] Panel Admin instalado (/admin + métricas + caché + logs)"));
@@ -670,13 +675,10 @@ export async function runInit(options = {}) {
   if (isNewProject) {
     for (const name of ["next", "react", "react-dom"]) if (!deps[name]) missingPkgs.push(name);
   }
-  // globals.css imports these packages: without them `next build` fails with "Module not found".
+  // globals.css imports tailwindcss: `create-next-app` already includes both in devDependencies.
   if (opts.ui) {
-    if (!deps.bootstrap) missingPkgs.push("bootstrap");
-    // Tonal/outlined buttons need 1.0.1+: also upgrades an older installed copy.
-    if (!deps["@seip/bootstrap-material"] || bootstrapMaterialOutdated(cwd)) missingPkgs.push(BOOTSTRAP_MATERIAL_SPEC);
-    // Roboto + Material Icons from node_modules (offline / desktop safe).
-    missingPkgs.push(...missingFontPackages(deps));
+    if (!deps.tailwindcss) missingPkgs.push("tailwindcss");
+    if (!deps["@tailwindcss/postcss"]) missingPkgs.push("@tailwindcss/postcss");
   }
   if (missingPkgs.length > 0 && opts.install) {
     const run = options.installRunner || installPackages;

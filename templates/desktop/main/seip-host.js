@@ -92,12 +92,9 @@ export async function startSeipDesktop(hooks = {}) {
   function applyTheme(win = mainWindow) {
     nativeTheme.themeSource = ["light", "dark"].includes(prefs.theme) ? prefs.theme : "system";
     if (!win || win.isDestroyed()) return;
-    const mode = prefs.theme === "light" || prefs.theme === "dark" ? prefs.theme : "auto";
-    win.webContents
-      .executeJavaScript(
-        `try{localStorage.setItem(${JSON.stringify(themeStorageKey)},${JSON.stringify(mode)});document.documentElement.setAttribute("data-bs-theme",${JSON.stringify(mode)});}catch(e){}`
-      )
-      .catch(() => {});
+    const mode = prefs.theme === "light" || prefs.theme === "dark" ? prefs.theme : "system";
+    const js = `try{if(${JSON.stringify(mode)}==="system")localStorage.removeItem(${JSON.stringify(themeStorageKey)});else localStorage.setItem(${JSON.stringify(themeStorageKey)},${JSON.stringify(mode)});var r=document.documentElement;r.classList.remove("dark","light");if(${JSON.stringify(mode)}==="dark")r.classList.add("dark");else if(${JSON.stringify(mode)}==="light")r.classList.add("light");window.dispatchEvent(new CustomEvent("seip-theme-change",{detail:${JSON.stringify(mode)}}));}catch(e){}`;
+    win.webContents.executeJavaScript(js).catch(() => {});
   }
 
   function setPref(key, value) {

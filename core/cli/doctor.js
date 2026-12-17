@@ -1,5 +1,4 @@
 import fs from "node:fs";
-import { bootstrapMaterialOutdated, installedBootstrapMaterialVersion, MIN_BOOTSTRAP_MATERIAL, BOOTSTRAP_MATERIAL_SPEC, missingFontPackages } from "./ui.js";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { execFile } from "node:child_process";
@@ -94,52 +93,44 @@ export async function runDoctor(options = {}) {
     record("cache", "error", `Cache ${ping.driver} ('${ping.prefix}') falló: ${ping.error || "unreachable"}`);
   }
 
-  // 5. UI theme.css & Bootstrap Material
+  // 5. UI theme.css & Tailwind CSS v4
   const themeCandidates = [
     path.join(cwd, "src", "ui", "theme.css"),
     path.join(cwd, "ui", "theme.css"),
   ];
   const foundTheme = themeCandidates.find((p) => fs.existsSync(p));
-  let hasBootstrap = false;
-  let hasBootstrapMaterial = false;
-  let missingFonts = [];
+  const postcssCandidates = ["postcss.config.mjs", "postcss.config.js", "postcss.config.cjs"].map((f) => path.join(cwd, f));
+  const foundPostcss = postcssCandidates.find((p) => fs.existsSync(p));
+  let hasTailwind = false;
+  let hasTailwindPostcss = false;
   try {
     const pkgRaw = fs.readFileSync(path.join(cwd, "package.json"), "utf8");
     const pkgJson = JSON.parse(pkgRaw);
     const allDeps = { ...pkgJson.dependencies, ...pkgJson.devDependencies };
-    hasBootstrap = Boolean(allDeps.bootstrap);
-    hasBootstrapMaterial = Boolean(allDeps["@seip/bootstrap-material"]);
-    missingFonts = missingFontPackages(allDeps);
+    hasTailwind = Boolean(allDeps.tailwindcss);
+    hasTailwindPostcss = Boolean(allDeps["@tailwindcss/postcss"]);
   } catch {
     // ignore missing package.json
   }
   if (foundTheme) {
     const missingPkgs = [
-      !hasBootstrap ? "bootstrap" : null,
-      !hasBootstrapMaterial ? "@seip/bootstrap-material" : null,
+      !hasTailwind ? "tailwindcss" : null,
+      !hasTailwindPostcss ? "@tailwindcss/postcss" : null,
     ].filter(Boolean);
-    const mdlVersion = installedBootstrapMaterialVersion(cwd);
     if (missingPkgs.length > 0) {
       record(
         "ui_theme",
         "warn",
         `Tema UI encontrado (${path.relative(cwd, foundTheme).split(path.sep).join("/")}), pero faltan: ${missingPkgs.join(", ")}`
       );
-    } else if (bootstrapMaterialOutdated(cwd)) {
+    } else if (!foundPostcss) {
       record(
         "ui_theme",
         "warn",
-        `@seip/bootstrap-material ${mdlVersion} es anterior a ${MIN_BOOTSTRAP_MATERIAL} (faltan botones tonal/outlined): npm install ${BOOTSTRAP_MATERIAL_SPEC}`
+        `Tema UI encontrado, pero falta postcss.config.mjs con "@tailwindcss/postcss"`
       );
     } else {
-      record("ui_theme", "ok", `Bootstrap 5 + @seip/bootstrap-material y ${path.relative(cwd, foundTheme).split(path.sep).join("/")} listos`);
-    }
-    if (missingFonts.length > 0) {
-      record(
-        "ui_fonts",
-        "warn",
-        `Faltan las fuentes Material locales (Roboto / Material Icons): npm install ${missingFonts.join(" ")} e impórtalas al inicio de globals.css`
-      );
+      record("ui_theme", "ok", `Tailwind CSS v4 y ${path.relative(cwd, foundTheme).split(path.sep).join("/")} listos`);
     }
   } else {
     record("ui_theme", "warn", "No se detectó ui/theme.css (ejecuta `npx seip make:ui` o `npx seip init`)");

@@ -2,11 +2,20 @@
 
 import { useActionState, useState } from "react";
 import Link from "next/link";
-import { Alert, Button, Card, CardBody, CardFooter, Input, buttonClasses, errorFor } from "{{UI_IMPORT}}";
+import { Alert, Button, Card, CardBody, CardFooter, CardHeader, CardTitle, CardDescription, Input, buttonClasses, errorFor } from "{{UI_IMPORT}}";
 import { registerAction } from "{{AUTH_ACTIONS_IMPORT}}";
 
 function PersonAddIcon() {
-  return <span className="material-icons" style={{ fontSize: 40 }} aria-hidden="true">person_add</span>;
+  return (
+    <div className="inline-flex size-10 items-center justify-center rounded-ui bg-primary/10 text-primary">
+      <svg className="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+        <circle cx="9" cy="7" r="4" />
+        <line x1="19" x2="19" y1="8" y2="14" />
+        <line x1="22" x2="16" y1="11" y2="11" />
+      </svg>
+    </div>
+  );
 }
 
 export default function RegisterPage() {
@@ -15,20 +24,22 @@ export default function RegisterPage() {
   const [email, setEmail] = useState("");
 
   return (
-    <Card className="w-100 mdl-shadow-8dp">
-      <div className="card-header text-white py-4 px-4 border-0" style={{ background: "var(--mdl-primary)" }}>
+    <Card className="w-full shadow-sm">
+      <CardHeader className="space-y-3">
         <PersonAddIcon />
-        <h1 className="h4 fw-normal mb-0 mt-2">Crear cuenta</h1>
-      </div>
+        <div>
+          <CardTitle className="text-xl">Crear cuenta</CardTitle>
+          <CardDescription>Completa tus datos para registrarte.</CardDescription>
+        </div>
+      </CardHeader>
 
-      <CardBody className="p-4">
-        <form action={formAction}>
+      <CardBody>
+        <form action={formAction} className="space-y-4">
           {state?.error && state?.message && (
-            <Alert tone="danger" className="mb-3">{state.message}</Alert>
+            <Alert tone="danger">{state.message}</Alert>
           )}
 
           <Input
-            material
             name="name"
             type="text"
             label="Nombre completo"
@@ -40,7 +51,6 @@ export default function RegisterPage() {
           />
 
           <Input
-            material
             name="email"
             type="email"
             label="Email"
@@ -52,7 +62,6 @@ export default function RegisterPage() {
           />
 
           <Input
-            material
             name="password"
             type="password"
             label="Contraseña"
@@ -62,7 +71,7 @@ export default function RegisterPage() {
             required
           />
 
-          <div className="d-flex justify-content-end mt-4">
+          <div className="flex justify-end pt-2">
             <Button type="submit" loading={pending}>
               Crear cuenta
             </Button>
@@ -70,8 +79,8 @@ export default function RegisterPage() {
         </form>
       </CardBody>
 
-      <CardFooter className="justify-content-between px-3">
-        <span className="small text-body-secondary ps-2">¿Ya tienes cuenta?</span>
+      <CardFooter className="flex items-center justify-between">
+        <span className="text-sm text-muted">¿Ya tienes cuenta?</span>
         <Link href="/auth/login" className={buttonClasses({ variant: "tonal", size: "sm" })}>
           Iniciar sesión
         </Link>

@@ -22,7 +22,7 @@ function LocalDate({ value, mode = "datetime" }) {
 
 function formatCellValue(col, value) {
   if (value === null || value === undefined || value === "") {
-    return <span className="text-body-secondary">—</span>;
+    return <span className="text-muted">—</span>;
   }
 
   if (col.type === "boolean" || col.type === "bool") {
@@ -43,7 +43,7 @@ function formatCellValue(col, value) {
     const parsed = new Date(value);
     if (!Number.isNaN(parsed.getTime())) {
       return (
-        <span className="seip-tabular small text-body-secondary">
+        <span className="tabular-nums text-xs text-muted">
           <LocalDate value={parsed} />
         </span>
       );
@@ -53,7 +53,7 @@ function formatCellValue(col, value) {
   if (typeof value === "object") {
     const text = JSON.stringify(value);
     return (
-      <code className="d-inline-block text-truncate rounded px-1 font-monospace small bg-body-tertiary" style={{ maxWidth: "16rem" }} title={text}>
+      <code className="inline-block max-w-64 truncate rounded border border-border bg-surface-2 px-1.5 py-0.5 font-mono text-xs text-fg" title={text}>
         {text}
       </code>
     );

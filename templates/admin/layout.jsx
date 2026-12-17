@@ -14,7 +14,7 @@ export const metadata = {
 // `cacheComponents` (Next.js 16+), no `export const dynamic` needed.
 export default function AdminLayout({ children }) {
   return (
-    <Suspense fallback={<div className="min-vh-100" />}>
+    <Suspense fallback={<div className="min-h-dvh bg-surface" />}>
       <AdminLayoutContent>{children}</AdminLayoutContent>
     </Suspense>
   );
@@ -26,7 +26,7 @@ async function AdminLayoutContent({ children }) {
   const isAdmin = Boolean(user && Auth.hasRole(user, ADMIN_ROLES));
 
   if (!isAdmin) {
-    return <div className="min-vh-100">{children}</div>;
+    return <div className="min-h-dvh bg-surface">{children}</div>;
   }
 
   return (

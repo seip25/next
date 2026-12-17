@@ -10,19 +10,16 @@ function SidebarContent({ user, menu, pathname, logoutAction, onNavigate, inDraw
   const isLogs = pathname === "/admin/logs" || pathname.startsWith("/admin/logs/");
 
   return (
-    <div className="d-flex flex-column justify-content-between h-100 gap-4">
-      <div className="d-flex flex-column gap-4">
+    <div className="flex h-full flex-col justify-between gap-6">
+      <div className="flex flex-col gap-6">
         {!inDrawer && (
-          <div className="d-flex align-items-center justify-content-between gap-2 px-1">
+          <div className="flex items-center justify-between gap-2 px-1">
             <Link
               href="/admin"
               onClick={onNavigate}
-              className="d-flex align-items-center gap-2 text-decoration-none fw-semibold text-reset"
+              className="flex items-center gap-2.5 text-sm font-semibold text-fg hover:opacity-90"
             >
-              <span
-                className="d-inline-flex align-items-center justify-content-center rounded bg-primary text-white fw-bold small"
-                style={{ width: "28px", height: "28px" }}
-              >
+              <span className="inline-flex size-7 items-center justify-center rounded-ui bg-primary text-xs font-bold text-primary-fg">
                 S
               </span>
               <span>Panel Admin</span>
@@ -31,32 +28,50 @@ function SidebarContent({ user, menu, pathname, logoutAction, onNavigate, inDraw
           </div>
         )}
 
-        <nav aria-label="Navegación principal" className="d-flex flex-column gap-1">
-          <div className="px-2 pb-1 text-uppercase fw-semibold text-body-secondary" style={{ fontSize: "0.7rem", letterSpacing: "0.06em" }}>
+        <nav aria-label="Navegación principal" className="flex flex-col gap-1">
+          <div className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted">
             Sistema
           </div>
           <Link
             href="/admin"
             onClick={onNavigate}
             aria-current={isOverview ? "page" : undefined}
-            className={cn("seip-nav-link", isOverview && "active")}
+            className={cn(
+              "flex items-center gap-2.5 rounded-ui px-2.5 py-2 text-sm transition-colors",
+              isOverview
+                ? "bg-primary text-primary-fg font-medium shadow-xs"
+                : "text-muted hover:bg-surface-2 hover:text-fg"
+            )}
           >
-            <span className="material-icons flex-shrink-0" style={{ fontSize: 20 }} aria-hidden="true">insights</span>
+            <svg className="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M3 3v18h18" />
+              <path d="m19 9-5 5-4-4-3 3" />
+            </svg>
             <span>Resumen y métricas</span>
           </Link>
           <Link
             href="/admin/logs"
             onClick={onNavigate}
             aria-current={isLogs ? "page" : undefined}
-            className={cn("seip-nav-link", isLogs && "active")}
+            className={cn(
+              "flex items-center gap-2.5 rounded-ui px-2.5 py-2 text-sm transition-colors",
+              isLogs
+                ? "bg-primary text-primary-fg font-medium shadow-xs"
+                : "text-muted hover:bg-surface-2 hover:text-fg"
+            )}
           >
-            <span className="material-icons flex-shrink-0" style={{ fontSize: 20 }} aria-hidden="true">receipt_long</span>
+            <svg className="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z" />
+              <path d="M8 7h8" />
+              <path d="M8 11h8" />
+              <path d="M8 15h4" />
+            </svg>
             <span>Logs del sistema</span>
           </Link>
         </nav>
 
-        <nav aria-label="Modelos" className="d-flex flex-column gap-1">
-          <div className="px-2 pb-1 text-uppercase fw-semibold text-body-secondary" style={{ fontSize: "0.7rem", letterSpacing: "0.06em" }}>
+        <nav aria-label="Modelos" className="flex flex-col gap-1">
+          <div className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted">
             Modelos ({menu.length})
           </div>
           {menu.map((item) => {
@@ -68,26 +83,31 @@ function SidebarContent({ user, menu, pathname, logoutAction, onNavigate, inDraw
                 href={href}
                 onClick={onNavigate}
                 aria-current={active ? "page" : undefined}
-                className={cn("seip-nav-link justify-content-between", active && "active")}
+                className={cn(
+                  "flex items-center justify-between gap-2 rounded-ui px-2.5 py-2 text-sm transition-colors",
+                  active
+                    ? "bg-primary text-primary-fg font-medium shadow-xs"
+                    : "text-muted hover:bg-surface-2 hover:text-fg"
+                )}
               >
-                <span className="text-truncate">{item.label}</span>
-                <span className="font-monospace small opacity-75">{item.table}</span>
+                <span className="truncate">{item.label}</span>
+                <span className={cn("font-mono text-xs", active ? "opacity-85" : "text-muted")}>{item.table}</span>
               </Link>
             );
           })}
         </nav>
       </div>
 
-      <div className="d-flex flex-column gap-3 border-top pt-3">
-        <div className="px-1 d-flex flex-column gap-1">
-          <div className="text-truncate small fw-medium" title={user?.email}>
+      <div className="flex flex-col gap-3 border-t border-border pt-4">
+        <div className="flex flex-col gap-1 px-1">
+          <div className="truncate text-sm font-medium text-fg" title={user?.email}>
             {user?.email || "Admin"}
           </div>
           <div>
             <Badge tone={user?.role === "superadmin" ? "primary" : "neutral"}>{user?.role || "admin"}</Badge>
           </div>
         </div>
-        <form action={logoutAction} className="m-0">
+        <form action={logoutAction}>
           <Button type="submit" variant="outline" size="sm" block>
             Cerrar sesión
           </Button>
@@ -102,20 +122,23 @@ export function AdminShell({ user, menu = [], logoutAction, children }) {
   const [mobileOpen, setMobileOpen] = useState(false);
 
   return (
-    <div className="min-vh-100 d-lg-flex">
-      {/* Desktop sidebar */}
-      <aside className="seip-admin-sidebar d-none d-lg-flex flex-column flex-shrink-0 p-3">
+    <div className="min-h-dvh flex flex-col bg-surface-2/40 lg:flex-row">
+      <aside className="hidden lg:sticky lg:top-0 lg:flex lg:h-dvh lg:w-64 lg:shrink-0 lg:flex-col lg:border-r lg:border-border lg:bg-surface lg:p-4">
         <SidebarContent user={user} menu={menu} pathname={pathname} logoutAction={logoutAction} />
       </aside>
 
-      {/* Mobile topbar */}
-      <header className="navbar mdl-appbar seip-appbar-accent sticky-top d-lg-none px-3">
-        <Button variant="flat" size="sm" className="text-white" onClick={() => setMobileOpen(true)} aria-label="Abrir menú">
-          <span className="material-icons" style={{ fontSize: 20 }} aria-hidden="true">menu</span>
-          <span>Menú</span>
-        </Button>
-        <span className="navbar-brand mb-0 fs-6">Panel Admin</span>
-        <ThemeToggle className="text-white" />
+      <header className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-border bg-surface/95 px-4 py-3 backdrop-blur lg:hidden">
+        <div className="flex items-center gap-2">
+          <Button variant="ghost" size="icon-sm" onClick={() => setMobileOpen(true)} aria-label="Abrir menú">
+            <svg className="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <line x1="4" x2="20" y1="6" y2="6" />
+              <line x1="4" x2="20" y1="12" y2="12" />
+              <line x1="4" x2="20" y1="18" y2="18" />
+            </svg>
+          </Button>
+          <span className="text-sm font-semibold text-fg">Panel Admin</span>
+        </div>
+        <ThemeToggle />
       </header>
 
       <Drawer open={mobileOpen} onClose={() => setMobileOpen(false)} side="left" title="Panel Admin">
@@ -129,10 +152,8 @@ export function AdminShell({ user, menu = [], logoutAction, children }) {
         />
       </Drawer>
 
-      <main className="flex-grow-1 p-3 p-sm-4 p-lg-5" style={{ minWidth: 0 }}>
-        <div className="mx-auto d-flex flex-column gap-4" style={{ maxWidth: "72rem" }}>
-          {children}
-        </div>
+      <main className="min-w-0 flex-1 p-4 sm:p-6 lg:p-8">
+        <div className="mx-auto max-w-6xl space-y-6">{children}</div>
       </main>
     </div>
   );

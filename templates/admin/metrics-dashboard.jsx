@@ -43,23 +43,23 @@ function formatUptime(sec) {
 }
 
 function meterBarClass(pct) {
-  if (pct == null) return "bg-secondary";
+  if (pct == null) return "bg-muted/40";
   if (pct >= 90) return "bg-danger";
   if (pct >= 75) return "bg-warning";
-  return "";
+  return "bg-primary";
 }
 
 function MeterRow({ label, percent, detail }) {
   const pct = percent == null ? null : Math.max(0, Math.min(100, Number(percent)));
   return (
-    <div className="d-flex flex-column gap-1">
-      <div className="d-flex align-items-center justify-content-between small">
-        <span className="fw-medium">{label}</span>
-        <span className="seip-tabular text-body-secondary">{detail}</span>
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between text-xs">
+        <span className="font-medium text-fg">{label}</span>
+        <span className="tabular-nums text-muted">{detail}</span>
       </div>
-      <div className="progress mdl-progress" style={{ height: "6px" }}>
+      <div className="h-2 w-full overflow-hidden rounded-full bg-surface-2">
         <div
-          className={cn("progress-bar", meterBarClass(pct))}
+          className={cn("h-full rounded-full transition-all", meterBarClass(pct))}
           role="progressbar"
           aria-valuenow={pct ?? 0}
           aria-valuemin={0}
@@ -209,20 +209,20 @@ export function MetricsDashboard({
   const runtimeLabel = proc.runtime === "go" ? `Go ${proc.goVersion || ""}` : `Node ${proc.nodeVersion || ""}`;
 
   return (
-    <div className="d-flex flex-column gap-4">
-      <div className="d-flex flex-wrap align-items-center justify-content-between gap-2">
-        <div className="d-flex align-items-center gap-2">
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
           <Badge tone={mode === "sse" ? "success" : mode === "paused" ? "neutral" : "info"} dot>
             {mode === "sse" ? "SSE en vivo (Go)" : mode === "paused" ? "Pausado" : "Polling 5s (Node)"}
           </Badge>
           {metrics?.timestamp && (
-            <span className="small seip-tabular text-body-secondary">
+            <span className="text-xs tabular-nums text-muted">
               Actualizado: <LocalDate value={metrics.timestamp} mode="time" />
             </span>
           )}
         </div>
-        <div className="d-flex align-items-center gap-2">
-          <Button variant="flat" size="xs" onClick={() => setPaused((p) => !p)}>
+        <div className="flex items-center gap-2">
+          <Button variant="ghost" size="xs" onClick={() => setPaused((p) => !p)}>
             {paused ? "Reanudar" : "Pausar"}
           </Button>
           <Button variant="tonal" size="xs" loading={refreshing} onClick={fetchOnce}>
@@ -231,150 +231,137 @@ export function MetricsDashboard({
         </div>
       </div>
 
-      <div className="row g-3">
-        <div className="col-12 col-sm-6 col-lg-3">
-          <StatCard
-            label="CPU del servidor"
-            value={cpuValue}
-            delta={`${cpu.cores || 0} núcleos · load ${(cpu.loadAvg || []).join(" / ") || "n/a"}`}
-          />
-        </div>
-        <div className="col-12 col-sm-6 col-lg-3">
-          <StatCard
-            label="Memoria RAM"
-            value={ramValue}
-            delta={`${formatBytes(mem.used)} / ${formatBytes(mem.total)}`}
-          />
-        </div>
-        <div className="col-12 col-sm-6 col-lg-3">
-          <StatCard
-            label="Disco"
-            value={diskValue}
-            delta={disk ? `${formatBytes(disk.used)} / ${formatBytes(disk.total)}` : "No disponible"}
-          />
-        </div>
-        <div className="col-12 col-sm-6 col-lg-3">
-          <StatCard
-            label="Proceso"
-            value={runtimeLabel.trim() || "n/a"}
-            delta={`RSS ${formatBytes(procRss)} · activo ${formatUptime(proc.uptimeSeconds)}`}
-          />
-        </div>
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <StatCard
+          label="CPU del servidor"
+          value={cpuValue}
+          delta={`${cpu.cores || 0} núcleos · load ${(cpu.loadAvg || []).join(" / ") || "n/a"}`}
+        />
+        <StatCard
+          label="Memoria RAM"
+          value={ramValue}
+          delta={`${formatBytes(mem.used)} / ${formatBytes(mem.total)}`}
+        />
+        <StatCard
+          label="Disco"
+          value={diskValue}
+          delta={disk ? `${formatBytes(disk.used)} / ${formatBytes(disk.total)}` : "No disponible"}
+        />
+        <StatCard
+          label="Proceso"
+          value={runtimeLabel.trim() || "n/a"}
+          delta={`RSS ${formatBytes(procRss)} · activo ${formatUptime(proc.uptimeSeconds)}`}
+        />
       </div>
 
-      <div className="row g-3">
-        <div className="col-12 col-lg-7">
-          <Card className="h-100">
-            <CardHeader title="Uso de recursos" description="Telemetría real del sistema donde corre la aplicación" />
-            <CardBody className="d-flex flex-column gap-3">
-              <MeterRow
-                label="CPU"
-                percent={cpu.usagePercent}
-                detail={cpu.usagePercent != null ? `${cpu.usagePercent}% (${cpu.cores} cores)` : "n/a"}
-              />
-              <MeterRow
-                label="RAM del sistema"
-                percent={mem.usedPercent}
-                detail={`${formatBytes(mem.used)} usadas · ${formatBytes(mem.free)} libres`}
-              />
-              <MeterRow
-                label="Almacenamiento en disco"
-                percent={disk?.usedPercent ?? null}
-                detail={disk ? `${formatBytes(disk.used)} usadas · ${formatBytes(disk.available)} disponibles` : "n/a"}
-              />
-            </CardBody>
-          </Card>
-        </div>
+      <div className="grid gap-4 xl:grid-cols-12">
+        <Card className="xl:col-span-7">
+          <CardHeader title="Uso de recursos" description="Telemetría real del sistema donde corre la aplicación" />
+          <CardBody className="space-y-4">
+            <MeterRow
+              label="CPU"
+              percent={cpu.usagePercent}
+              detail={cpu.usagePercent != null ? `${cpu.usagePercent}% (${cpu.cores} cores)` : "n/a"}
+            />
+            <MeterRow
+              label="RAM del sistema"
+              percent={mem.usedPercent}
+              detail={`${formatBytes(mem.used)} usadas · ${formatBytes(mem.free)} libres`}
+            />
+            <MeterRow
+              label="Almacenamiento en disco"
+              percent={disk?.usedPercent ?? null}
+              detail={disk ? `${formatBytes(disk.used)} usadas · ${formatBytes(disk.available)} disponibles` : "n/a"}
+            />
+          </CardBody>
+        </Card>
 
-        <div className="col-12 col-lg-5">
-          <Card className="h-100">
-            <CardHeader title="Entorno, BD y caché" />
-            <CardBody className="d-flex flex-column gap-2 small">
-              <div className="d-flex align-items-center justify-content-between gap-2">
-                <span className="text-body-secondary">Host</span>
-                <span className="text-truncate font-monospace">{host.hostname || "n/a"}</span>
+        <Card className="xl:col-span-5">
+          <CardHeader title="Entorno, BD y caché" />
+          <CardBody className="space-y-2 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-muted">Host</span>
+              <span className="truncate font-mono text-fg">{host.hostname || "n/a"}</span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-muted">Sistema</span>
+              <span className="font-mono text-fg">{host.platform || proc.platform || "n/a"} / {proc.arch || "n/a"}</span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-muted">Uptime host</span>
+              <span className="tabular-nums text-fg">{formatUptime(host.uptimeSeconds)}</span>
+            </div>
+            {proc?.memory?.heapUsed != null && (
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-muted">{proc.runtime === "go" ? "Heap Go" : "Heap JS"}</span>
+                <span className="tabular-nums text-fg">
+                  {formatBytes(proc.memory.heapUsed)} / {formatBytes(proc.memory.heapTotal)}
+                </span>
               </div>
-              <div className="d-flex align-items-center justify-content-between gap-2">
-                <span className="text-body-secondary">Sistema</span>
-                <span className="font-monospace">{host.platform || proc.platform || "n/a"} / {proc.arch || "n/a"}</span>
+            )}
+            {db && (
+              <div className="mt-2 space-y-2 border-t border-border pt-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-muted">Base de datos ({db.type})</span>
+                  <Badge tone={db.connected ? "success" : "danger"} dot>
+                    {db.connected ? `${db.latencyMs ?? 0} ms` : "Sin conexión"}
+                  </Badge>
+                </div>
+                {db.sizeBytes != null && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-muted">Tamaño SQLite</span>
+                    <span className="tabular-nums text-fg">{formatBytes(db.sizeBytes)}</span>
+                  </div>
+                )}
               </div>
-              <div className="d-flex align-items-center justify-content-between gap-2">
-                <span className="text-body-secondary">Uptime host</span>
-                <span className="seip-tabular">{formatUptime(host.uptimeSeconds)}</span>
+            )}
+            {cacheStats && (
+              <div className="mt-2 space-y-2.5 border-t border-border pt-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-muted">Caché ({cacheStats.driver})</span>
+                  <Badge tone="neutral">{cacheStats.prefix}</Badge>
+                </div>
+                <div className="flex items-center justify-between gap-2 text-muted">
+                  <span>{cacheStats.size ?? 0} claves · {cacheStats.hits ?? 0} hits</span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="xs"
+                    loading={clearingCache}
+                    onClick={() => purgeCache("")}
+                  >
+                    Purgar todo
+                  </Button>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="min-w-44 flex-1">
+                    <Input
+                      size="sm"
+                      aria-label="Purgar tag de caché"
+                      placeholder="Tag (ej. model:users)"
+                      value={purgeTag}
+                      onChange={(e) => setPurgeTag(e.target.value)}
+                    />
+                  </div>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="xs"
+                    className="shrink-0"
+                    disabled={!purgeTag.trim()}
+                    loading={clearingCache}
+                    onClick={() => purgeCache(purgeTag)}
+                  >
+                    Purgar tag
+                  </Button>
+                </div>
+                {cacheMsg && (
+                  <div className="pt-0.5 text-xs text-primary">{cacheMsg}</div>
+                )}
               </div>
-              {proc?.memory?.heapUsed != null && (
-                <div className="d-flex align-items-center justify-content-between gap-2">
-                  <span className="text-body-secondary">{proc.runtime === "go" ? "Heap Go" : "Heap JS"}</span>
-                  <span className="seip-tabular">
-                    {formatBytes(proc.memory.heapUsed)} / {formatBytes(proc.memory.heapTotal)}
-                  </span>
-                </div>
-              )}
-              {db && (
-                <div className="mt-2 pt-2 border-top d-flex flex-column gap-2">
-                  <div className="d-flex align-items-center justify-content-between gap-2">
-                    <span className="text-body-secondary">Base de datos ({db.type})</span>
-                    <Badge tone={db.connected ? "success" : "danger"} dot>
-                      {db.connected ? `${db.latencyMs ?? 0} ms` : "Sin conexión"}
-                    </Badge>
-                  </div>
-                  {db.sizeBytes != null && (
-                    <div className="d-flex align-items-center justify-content-between gap-2">
-                      <span className="text-body-secondary">Tamaño SQLite</span>
-                      <span className="seip-tabular">{formatBytes(db.sizeBytes)}</span>
-                    </div>
-                  )}
-                </div>
-              )}
-              {cacheStats && (
-                <div className="mt-2 pt-2 border-top d-flex flex-column gap-2">
-                  <div className="d-flex align-items-center justify-content-between gap-2">
-                    <span className="text-body-secondary">Caché ({cacheStats.driver})</span>
-                    <Badge tone="neutral">{cacheStats.prefix}</Badge>
-                  </div>
-                  <div className="d-flex align-items-center justify-content-between gap-2 text-body-secondary">
-                    <span>{cacheStats.size ?? 0} claves · {cacheStats.hits ?? 0} hits</span>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="xs"
-                      loading={clearingCache}
-                      onClick={() => purgeCache("")}
-                    >
-                      Purgar todo
-                    </Button>
-                  </div>
-                  <div className="d-flex flex-wrap gap-2 align-items-center">
-                    <div className="flex-grow-1" style={{ minWidth: "11rem" }}>
-                      <Input
-                        size="sm"
-                        className="mb-0"
-                        aria-label="Purgar tag de caché"
-                        placeholder="Tag (ej. model:users)"
-                        value={purgeTag}
-                        onChange={(e) => setPurgeTag(e.target.value)}
-                      />
-                    </div>
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      size="xs"
-                      className="text-nowrap flex-shrink-0"
-                      disabled={!purgeTag.trim()}
-                      loading={clearingCache}
-                      onClick={() => purgeCache(purgeTag)}
-                    >
-                      Purgar tag
-                    </Button>
-                  </div>
-                  {cacheMsg && (
-                    <div className="small text-primary pt-1">{cacheMsg}</div>
-                  )}
-                </div>
-              )}
-            </CardBody>
-          </Card>
-        </div>
+            )}
+          </CardBody>
+        </Card>
       </div>
     </div>
   );

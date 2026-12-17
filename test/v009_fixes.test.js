@@ -166,16 +166,16 @@ a {
 
   const tmp = makeTmpDir("seip-v009-ui-");
   try {
-    writeFile(path.join(tmp, "package.json"), JSON.stringify({ name: "x", dependencies: { bootstrap: "5", "@seip/bootstrap-material": "1" } }));
+    writeFile(path.join(tmp, "package.json"), JSON.stringify({ name: "x", devDependencies: { tailwindcss: "^4.1.0", "@tailwindcss/postcss": "^4.1.0" } }));
     // Even when an older init already prepended the imports.
     const globals = path.join(tmp, "src", "app", "globals.css");
-    writeFile(globals, `@import "bootstrap/dist/css/bootstrap.min.css";\n@import "@seip/bootstrap-material/css/min";\n@import "../ui/theme.css";\n${cna}`);
+    writeFile(globals, `@import "tailwindcss";\n@import "../ui/theme.css";\n${cna}`);
     const res = makeUi(["button"], { cwd: tmp, silent: true });
     assert.equal(res.globalCssStatus, "reset");
     const css = fs.readFileSync(globals, "utf8");
     assert.ok(!css.includes("--background"), "example CSS must be gone");
     assert.ok(!/font-family:\s*Arial/.test(css));
-    assert.match(css, /@import "bootstrap\/dist\/css\/bootstrap\.min\.css";/);
+    assert.match(css, /@import "tailwindcss";/);
     assert.match(css, /@import "\.\.\/ui\/theme\.css";/);
     assert.ok(fs.readFileSync(`${globals}.bak`, "utf8").includes("--background: #ffffff"));
 
@@ -189,14 +189,15 @@ a {
   }
 });
 
-test("ui: theme.css maps Bootstrap dark tokens for data-bs-theme=auto (no white boxes in system dark mode)", () => {
+test("ui: theme.css maps Tailwind v4 dark tokens and configurable [data-theme] presets", () => {
   const css = read("ui/theme.css");
   const autoBlock = css.slice(css.indexOf("@media (prefers-color-scheme: dark)"));
-  for (const v of ["--bs-body-bg-rgb", "--bs-tertiary-bg-rgb", "--bs-secondary-bg-rgb", "--bs-emphasis-color-rgb", "--bs-border-color-translucent"]) {
+  for (const v of ["--ui-surface", "--ui-surface-2", "--ui-fg", "--ui-muted", "--ui-border", "--ui-primary"]) {
     assert.ok(autoBlock.includes(v), `auto dark block must define ${v}`);
   }
-  assert.match(css, /\[data-bs-theme="dark"\] \{\s*--bs-body-bg-rgb: 18, 18, 18;/);
-  assert.match(autoBlock, /\[data-bs-theme="auto"\] \.form-select/);
+  assert.match(css, /:root:not\(\.light\)/);
+  assert.match(css, /\[data-theme="indigo"\]/);
+  assert.match(css, /\[data-theme="teal"\]/);
 });
 
 test("crud: --auth checks the session in every page before reading data, and the table comes from a migration", async () => {

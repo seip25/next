@@ -3,7 +3,7 @@ import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
 import { Auth } from "@seip/nextjs/auth";
 import { AdminKit } from "@seip/nextjs/admin";
-import { Badge } from "{{UI_IMPORT}}";
+import { Badge, Skeleton } from "{{UI_IMPORT}}";
 import ModelTable from "../../model-table";
 import { ADMIN_COOKIE_KEY, ADMIN_ROLES, ADMIN_SCOPE, adminRegistry } from "../../admin.config";
 
@@ -11,7 +11,14 @@ import { ADMIN_COOKIE_KEY, ADMIN_ROLES, ADMIN_SCOPE, adminRegistry } from "../..
 // `cacheComponents` (Next.js 16+), no `export const dynamic` needed.
 export default function AdminModelPage({ params, searchParams }) {
   return (
-    <Suspense fallback={<div className="d-flex flex-column gap-3 py-2"><div className="seip-skeleton" style={{ height: "3rem", width: "16rem" }} /><div className="seip-skeleton" style={{ height: "16rem" }} /></div>}>
+    <Suspense
+      fallback={
+        <div className="space-y-4 py-2">
+          <Skeleton className="h-10 w-64" />
+          <Skeleton className="h-64" />
+        </div>
+      }
+    >
       <AdminModelContent params={params} searchParams={searchParams} />
     </Suspense>
   );
@@ -34,12 +41,12 @@ async function AdminModelContent({ params, searchParams }) {
   const result = await AdminKit.queryModel(entry, resolvedSearchParams);
 
   return (
-    <div className="d-flex flex-column gap-4">
-      <div className="d-flex flex-wrap align-items-center justify-content-between gap-2">
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h1 className="h4 mb-1 fw-semibold">{entry.label}</h1>
-          <p className="mb-0 small text-body-secondary">
-            Tabla <code className="font-monospace">{entry.table}</code> · {result.total} registro{result.total === 1 ? "" : "s"}
+          <h1 className="text-2xl font-semibold tracking-tight text-fg">{entry.label}</h1>
+          <p className="text-sm text-muted">
+            Tabla <code className="font-mono text-xs">{entry.table}</code> · {result.total} registro{result.total === 1 ? "" : "s"}
           </p>
         </div>
         <Badge tone="neutral">Solo lectura</Badge>

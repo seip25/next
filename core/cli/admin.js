@@ -239,7 +239,7 @@ export async function setupAdmin(options = {}) {
 
   const ui = scaffold
     ? makeUi(
-        ["datatable", "card", "badge", "button", "input", "select", "alert", "drawer", "theme-toggle", "provider"],
+        ["datatable", "card", "badge", "button", "input", "select", "alert", "drawer", "skeleton", "theme-toggle", "provider"],
         { cwd, dir: uiDir, silent: true }
       )
     : { copied: [] };
@@ -249,7 +249,7 @@ export async function setupAdmin(options = {}) {
   if (skipped.length > 0) log(colors.yellow(`  Ya existían (sin cambios, usa --force): ${skipped.length} archivos`));
   if (backedUp.length > 0) log(colors.gray(`  Respaldos (.bak): ${backedUp.join(", ")}`));
   if (ui.copied.length > 0) log(colors.gray(`  Componentes UI copiados: ${ui.copied.join(", ")}`));
-  if (ui.globalCssStatus === "reset") log(colors.gray(`  ${ui.globalCss}: CSS de ejemplo de create-next-app reemplazado por Bootstrap Material (respaldo .bak)`));
+  if (ui.globalCssStatus === "reset") log(colors.gray(`  ${ui.globalCss}: CSS de ejemplo de create-next-app reemplazado por Tailwind v4 (@seip/nextjs UI, respaldo .bak)`));
 
   const dbInstance = options.db || database;
   const AdminModel = createAdminCliModel(dbInstance);

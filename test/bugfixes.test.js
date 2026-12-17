@@ -699,11 +699,9 @@ test("make:ui copies components with their dependencies and a barrel", async () 
   assert.match(barrel, /datatable/);
   assert.doesNotMatch(barrel, /carousel/);
   const globals = fs.readFileSync(path.join(cwd, "src", "app", "globals.css"), "utf8");
-  assert.match(globals, /bootstrap\/dist\/css\/bootstrap\.min\.css/);
-  assert.match(globals, /@seip\/bootstrap-material\/css\/min/);
+  assert.match(globals, /@import\s+["']tailwindcss["'];/);
   assert.match(globals, /@import "\.\.\/ui\/theme\.css";/);
-  assert.doesNotMatch(globals, /@import\s+["']tailwindcss["']/);
-  assert.equal(fs.existsSync(path.join(cwd, "postcss.config.mjs")), false);
+  assert.equal(fs.existsSync(path.join(cwd, "postcss.config.mjs")), true);
 
   // Second run does not overwrite user edits
   fs.writeFileSync(path.join(cwd, "src", "ui", "button.jsx"), "// mine");

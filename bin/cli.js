@@ -89,7 +89,7 @@ function showHelp() {
 
   console.log(colors.bold("Comandos disponibles:\n"));
 
-  console.log(colors.green("  init [--auth --admin --agents]") + colors.gray(" Crea/configura el proyecto Next.js (interactivo sin flags; --yes usa valores por defecto). Instala Next.js si falta"));
+  console.log(colors.green("  init [--auth --admin --theme=zinc]") + colors.gray(" Crea/configura el proyecto Next.js (interactivo sin flags; --yes usa valores por defecto). Instala Next.js si falta"));
   console.log(colors.green("  make:model <Name> [--dir] ") + colors.gray("Crea un modelo en src/models o app/models"));
   console.log(colors.green("  make:migration [name]     ") + colors.gray("Genera migración SQL comparando modelos con la BD"));
   console.log(colors.green("  migrate                   ") + colors.gray("Ejecuta migraciones pendientes"));
@@ -103,14 +103,14 @@ function showHelp() {
   console.log(colors.green("  make:go [init|sse|model]  ") + colors.gray("Scaffold de route.go (Next.js 16.5+: auth, cache, SSE, métricas, webhooks)"));
   console.log(colors.green("  db:backup [--list --keep] ") + colors.gray("Crea respaldo comprimido de la BD con rotación"));
   console.log(colors.green("  db:restore <file>         ") + colors.gray("Restaura un respaldo SQLite/SQL en la base de datos configurada"));
-  console.log(colors.green("  doctor [--json]           ") + colors.gray("Verifica Node, JWT_SECRET, BD, Cache/Redis, Bootstrap Material, proxy y permisos"));
+  console.log(colors.green("  doctor [--json]           ") + colors.gray("Verifica Node, JWT_SECRET, BD, Cache/Redis, Tailwind CSS v4, proxy y permisos"));
   console.log(colors.green("  deploy [--pack-only ...]  ") + colors.gray("Empaqueta deploy/<version>/ (ecosystem, nginx.conf) y sube por SSH/SCP a VPS"));
   console.log(colors.green("  make:ecosystem            ") + colors.gray("Genera ecosystem.config.cjs para PM2 en VPS"));
   console.log(colors.green("  nginx:conf [domain]       ") + colors.gray("Genera configuración Nginx y comandos Certbot"));
   console.log(colors.green("  make:desktop              ") + colors.gray("Scaffold de Electron separado con rutas shared/web/desktop y preload IPC"));
   console.log(colors.green("  desktop:sync              ") + colors.gray("Sincroniza enlaces de rutas compartidas en desktop/app/ sin duplicar código"));
   console.log(colors.green("  make:seo                  ") + colors.gray("Genera sitemap.xml y robots.txt con filtro"));
-  console.log(colors.green("  make:ui [comp...] [--force]") + colors.gray(" Copia componentes UI (Bootstrap 5 + @seip/bootstrap-material) a src/ui (--list)"));
+  console.log(colors.green("  make:ui [comp...] [--theme=zinc]") + colors.gray(" Copia componentes UI (Tailwind CSS v4 estilo shadcn) a src/ui (--list)"));
   console.log(colors.green("  ws:start [port] [--auth]   ") + colors.gray("Inicia el servidor WebSocket independiente (--auth exige token)"));
   console.log("");
 }
@@ -127,7 +127,7 @@ async function run() {
   switch (command) {
     case "init": {
       // Without feature flags (and without --yes) init asks for everything interactively.
-      const featureFlags = ["auth", "admin", "seo", "desktop", "agents", "no-ui", "no-install", "src", "no-src", "user", "password"];
+      const featureFlags = ["auth", "admin", "seo", "desktop", "agents", "no-ui", "no-install", "src", "no-src", "user", "password", "theme"];
       const interactive = flags.interactive ? "always" : !autoYes && !featureFlags.some((f) => flags[f] !== undefined);
       await runInit({
         interactive,
@@ -135,6 +135,7 @@ async function run() {
         name: typeof flags.name === "string" ? flags.name : undefined,
         port: typeof flags.port === "string" ? flags.port : undefined,
         ui: !flags["no-ui"],
+        theme: typeof flags.theme === "string" ? flags.theme : undefined,
         install: !flags["no-install"],
         auth: Boolean(flags.auth),
         admin: Boolean(flags.admin),
@@ -303,6 +304,7 @@ async function run() {
         force: Boolean(flags.force),
         list: Boolean(flags.list),
         dir: customDir || undefined,
+        theme: typeof flags.theme === "string" ? flags.theme : undefined,
       });
       break;
     }

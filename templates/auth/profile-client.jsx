@@ -77,14 +77,17 @@ export function ProfileClient({ initialUser }) {
   const isExternalProvider = Boolean(initialUser?.externalProvider);
 
   return (
-    <div className="mx-auto d-flex flex-column gap-4" style={{ maxWidth: "48rem" }}>
-      <div className="d-flex flex-wrap align-items-center justify-content-between gap-3">
+    <div className="mx-auto max-w-3xl space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="h4 mb-1 fw-semibold">Mi perfil y seguridad</h1>
-          <p className="mb-0 small text-body-secondary">{initialUser?.email}</p>
+          <h1 className="text-2xl font-semibold tracking-tight text-fg">Mi perfil y seguridad</h1>
+          <p className="text-sm text-muted">{initialUser?.email}</p>
         </div>
-        <Link href="/dashboard" className={buttonClasses({ variant: "flat", size: "sm" })}>
-          <span className="material-icons" style={{ fontSize: 18 }} aria-hidden="true">arrow_back</span>
+        <Link href="/dashboard" className={buttonClasses({ variant: "ghost", size: "sm" })}>
+          <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="m12 19-7-7 7-7" />
+            <path d="M19 12H5" />
+          </svg>
           <span>Volver al panel</span>
         </Link>
       </div>
@@ -97,7 +100,7 @@ export function ProfileClient({ initialUser }) {
 
       <Card>
         <CardHeader title="Datos personales" description="Actualiza tu nombre visible" />
-        <CardBody className="d-flex flex-column gap-3">
+        <CardBody className="space-y-4">
           {profileState?.error && profileState?.message && (
             <Alert tone="danger">{profileState.message}</Alert>
           )}
@@ -105,9 +108,8 @@ export function ProfileClient({ initialUser }) {
             <Alert tone="success">{profileState.message}</Alert>
           )}
 
-          <form action={profileAction} className="d-flex flex-column gap-3">
+          <form action={profileAction} className="space-y-4">
             <Input
-              material
               name="name"
               label="Nombre"
               value={name}
@@ -116,14 +118,13 @@ export function ProfileClient({ initialUser }) {
               required
             />
             <Input
-              material
               name="emailDisplay"
               label="Correo electrónico"
               value={initialUser?.email || ""}
               disabled
             />
             <div>
-              <Button type="submit" variant="tonal-accent" loading={profilePending} disabled={isExternalProvider}>
+              <Button type="submit" loading={profilePending} disabled={isExternalProvider}>
                 Guardar cambios
               </Button>
             </div>
@@ -141,24 +142,22 @@ export function ProfileClient({ initialUser }) {
             </Badge>
           }
         />
-        <CardBody className="d-flex flex-column gap-3">
+        <CardBody className="space-y-4">
           {recoveryCodes && recoveryCodes.length > 0 && (
             <Alert tone="success" title="Guarda tus códigos de recuperación (se muestran una sola vez)">
-              <div className="row g-2 mt-1 font-monospace small">
+              <div className="mt-2 grid grid-cols-2 gap-2 font-mono text-xs">
                 {recoveryCodes.map((rc) => (
-                  <div key={rc} className="col-6">
-                    <code className="d-block rounded px-2 py-1 bg-body">{rc}</code>
-                  </div>
+                  <code key={rc} className="block rounded border border-border bg-surface px-2.5 py-1.5 text-fg">
+                    {rc}
+                  </code>
                 ))}
               </div>
-              <div className="d-flex flex-wrap gap-2 mt-3">
-                <Button type="button" variant="flat-primary" size="xs" onClick={() => copyText(recoveryCodes.join("\n"), "Códigos de recuperación")}>
-                  <span className="material-icons" style={{ fontSize: 15 }} aria-hidden="true">content_copy</span>
-                  <span>Copiar códigos</span>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <Button type="button" variant="outline" size="xs" onClick={() => copyText(recoveryCodes.join("\n"), "Códigos de recuperación")}>
+                  Copiar códigos
                 </Button>
-                <Button type="button" variant="flat" size="xs" onClick={() => downloadRecoveryCodes(recoveryCodes)}>
-                  <span className="material-icons" style={{ fontSize: 15 }} aria-hidden="true">download</span>
-                  <span>Descargar .txt</span>
+                <Button type="button" variant="ghost" size="xs" onClick={() => downloadRecoveryCodes(recoveryCodes)}>
+                  Descargar .txt
                 </Button>
               </div>
             </Alert>
@@ -186,45 +185,42 @@ export function ProfileClient({ initialUser }) {
           )}
 
           {!otpEnabled && setupData && (
-            <div className="p-3 border rounded bg-body-tertiary d-flex flex-column gap-3">
-              <p className="mb-0 small">
+            <div className="space-y-4 rounded-ui border border-border bg-surface-2/60 p-4">
+              <p className="text-sm text-fg">
                 1. Escanea el código QR con tu app de autenticación o ingresa la clave manualmente:
               </p>
 
               <div
-                className="mx-auto p-3 bg-white border rounded"
-                style={{ width: "fit-content" }}
+                className="mx-auto w-fit rounded-ui border border-border bg-white p-3"
                 dangerouslySetInnerHTML={{ __html: setupData.qrSvg }}
               />
 
-              <div className="text-center">
-                <p className="mb-1 small text-body-secondary">Clave secreta Base32</p>
-                <div className="d-inline-flex align-items-center gap-2 flex-wrap justify-content-center">
-                  <code className="d-inline-block rounded px-3 py-1 bg-body font-monospace small fw-semibold">
+              <div className="text-center space-y-1.5">
+                <p className="text-xs text-muted">Clave secreta Base32</p>
+                <div className="inline-flex flex-wrap items-center justify-center gap-2">
+                  <code className="rounded-ui border border-border bg-surface px-3 py-1 font-mono text-xs font-semibold text-fg">
                     {setupData.secret}
                   </code>
                   <Button type="button" variant="flat-primary" size="xs" onClick={() => copyText(setupData.secret, "Secreto 2FA")}>
-                    <span className="material-icons" style={{ fontSize: 15 }} aria-hidden="true">content_copy</span>
-                    <span>Copiar</span>
+                    Copiar
                   </Button>
                 </div>
               </div>
 
-              <form action={confirmAction} className="d-flex flex-column gap-3">
+              <form action={confirmAction} className="space-y-4">
                 <input type="hidden" name="setupToken" value={setupData.setupToken} />
                 <Input
-                  material
                   name="code"
                   label="2. Código de verificación (6 dígitos)"
                   autoComplete="one-time-code"
                   error={errorFor(confirmState?.errors, "code")}
                   required
                 />
-                <div className="d-flex flex-wrap gap-2">
-                  <Button type="submit" variant="tonal" loading={confirmPending}>
+                <div className="flex flex-wrap gap-2">
+                  <Button type="submit" loading={confirmPending}>
                     Confirmar y activar 2FA
                   </Button>
-                  <Button type="button" variant="flat" onClick={() => setSetupData(null)}>
+                  <Button type="button" variant="ghost" onClick={() => setSetupData(null)}>
                     Cancelar
                   </Button>
                 </div>
@@ -233,9 +229,8 @@ export function ProfileClient({ initialUser }) {
           )}
 
           {otpEnabled && (
-            <form action={disableAction} className="d-flex flex-column gap-3">
+            <form action={disableAction} className="space-y-4">
               <Input
-                material
                 name="password"
                 type="password"
                 label="Contraseña actual para desactivar 2FA"
@@ -244,7 +239,7 @@ export function ProfileClient({ initialUser }) {
                 required
               />
               <div>
-                <Button type="submit" variant="flat" loading={disablePending}>
+                <Button type="submit" variant="danger-outline" loading={disablePending}>
                   Desactivar 2FA
                 </Button>
               </div>
@@ -255,7 +250,7 @@ export function ProfileClient({ initialUser }) {
 
       <Card>
         <CardHeader title="Cambiar contraseña" description="Usa al menos 8 caracteres" />
-        <CardBody className="d-flex flex-column gap-3">
+        <CardBody className="space-y-4">
           {pwdState?.error && pwdState?.message && (
             <Alert tone="danger">{pwdState.message}</Alert>
           )}
@@ -263,9 +258,8 @@ export function ProfileClient({ initialUser }) {
             <Alert tone="success">{pwdState.message}</Alert>
           )}
 
-          <form action={pwdAction} className="d-flex flex-column gap-3">
+          <form action={pwdAction} className="space-y-4">
             <Input
-              material
               name="currentPassword"
               type="password"
               label="Contraseña actual"
@@ -274,7 +268,6 @@ export function ProfileClient({ initialUser }) {
               required
             />
             <Input
-              material
               name="newPassword"
               type="password"
               label="Nueva contraseña"
@@ -283,7 +276,7 @@ export function ProfileClient({ initialUser }) {
               required
             />
             <div>
-              <Button type="submit" variant="tonal" loading={pwdPending} disabled={isExternalProvider}>
+              <Button type="submit" variant="outline" loading={pwdPending} disabled={isExternalProvider}>
                 Actualizar contraseña
               </Button>
             </div>

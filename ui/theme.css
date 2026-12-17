@@ -1,11 +1,12 @@
 /*
- * @seip/nextjs UI — theme tokens for Tailwind CSS v4.
+ * @seip/nextjs UI — theme tokens for Tailwind CSS v4 (shadcn-style + configurable presets).
  * Import it AFTER tailwindcss in your global stylesheet:
  *
  *   @import "tailwindcss";
  *   @import "../ui/theme.css";
  *
- * Change the --ui-* variables to rebrand every component at once.
+ * Theme color presets: set `data-theme="emerald"` (or zinc, slate, green, teal, blue,
+ * indigo, violet, rose, amber, orange) on <html>, or pass `--theme=<name>` to `seip init` / `make:ui`.
  * Dark mode: follows the OS by default; force it with <html class="dark"> or <html class="light">.
  */
 
@@ -25,6 +26,8 @@
   --color-info: var(--ui-info);
   --color-ring: var(--ui-ring);
   --radius-ui: var(--ui-radius);
+  --font-sans: var(--font-geist-sans, ui-sans-serif, system-ui, -apple-system, sans-serif);
+  --font-mono: var(--font-geist-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
 
   --animate-ui-fade-in: ui-fade-in 150ms ease-out;
   --animate-ui-pop-in: ui-pop-in 180ms cubic-bezier(0.2, 0.9, 0.3, 1.2);
@@ -40,13 +43,15 @@
   --ui-fg: #09090b;
   --ui-muted: #71717a;
   --ui-border: #e4e4e7;
+  /* @seip-theme-light-start */
   --ui-primary: #18181b;
   --ui-primary-fg: #fafafa;
+  --ui-ring: #18181b;
+  /* @seip-theme-light-end */
   --ui-danger: #dc2626;
   --ui-success: #16a34a;
   --ui-warning: #d97706;
   --ui-info: #0284c7;
-  --ui-ring: #71717a;
   --ui-radius: 0.5rem;
 }
 
@@ -56,13 +61,15 @@
   --ui-fg: #fafafa;
   --ui-muted: #a1a1aa;
   --ui-border: #27272a;
+  /* @seip-theme-dark-start */
   --ui-primary: #fafafa;
   --ui-primary-fg: #18181b;
+  --ui-ring: #d4d4d8;
+  /* @seip-theme-dark-end */
   --ui-danger: #f87171;
   --ui-success: #4ade80;
   --ui-warning: #fbbf24;
   --ui-info: #38bdf8;
-  --ui-ring: #a1a1aa;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -72,15 +79,62 @@
     --ui-fg: #fafafa;
     --ui-muted: #a1a1aa;
     --ui-border: #27272a;
+    /* @seip-theme-dark-auto-start */
     --ui-primary: #fafafa;
     --ui-primary-fg: #18181b;
+    --ui-ring: #d4d4d8;
+    /* @seip-theme-dark-auto-end */
     --ui-danger: #f87171;
     --ui-success: #4ade80;
     --ui-warning: #fbbf24;
     --ui-info: #38bdf8;
-    --ui-ring: #a1a1aa;
   }
 }
+
+/* ── Configurable shadcn color presets (`data-theme="<name>"`) ────────────── */
+[data-theme="zinc"] { --ui-primary: #18181b; --ui-primary-fg: #fafafa; --ui-ring: #18181b; }
+.dark[data-theme="zinc"], .dark [data-theme="zinc"] { --ui-primary: #fafafa; --ui-primary-fg: #18181b; --ui-ring: #d4d4d8; }
+@media (prefers-color-scheme: dark) { :root:not(.light)[data-theme="zinc"] { --ui-primary: #fafafa; --ui-primary-fg: #18181b; --ui-ring: #d4d4d8; } }
+
+[data-theme="slate"] { --ui-primary: #0f172a; --ui-primary-fg: #f8fafc; --ui-ring: #0f172a; }
+.dark[data-theme="slate"], .dark [data-theme="slate"] { --ui-primary: #f8fafc; --ui-primary-fg: #0f172a; --ui-ring: #cbd5e1; }
+@media (prefers-color-scheme: dark) { :root:not(.light)[data-theme="slate"] { --ui-primary: #f8fafc; --ui-primary-fg: #0f172a; --ui-ring: #cbd5e1; } }
+
+[data-theme="green"] { --ui-primary: #16a34a; --ui-primary-fg: #ffffff; --ui-ring: #16a34a; }
+.dark[data-theme="green"], .dark [data-theme="green"] { --ui-primary: #22c55e; --ui-primary-fg: #052e16; --ui-ring: #22c55e; }
+@media (prefers-color-scheme: dark) { :root:not(.light)[data-theme="green"] { --ui-primary: #22c55e; --ui-primary-fg: #052e16; --ui-ring: #22c55e; } }
+
+[data-theme="emerald"] { --ui-primary: #059669; --ui-primary-fg: #ffffff; --ui-ring: #059669; }
+.dark[data-theme="emerald"], .dark [data-theme="emerald"] { --ui-primary: #10b981; --ui-primary-fg: #022c22; --ui-ring: #10b981; }
+@media (prefers-color-scheme: dark) { :root:not(.light)[data-theme="emerald"] { --ui-primary: #10b981; --ui-primary-fg: #022c22; --ui-ring: #10b981; } }
+
+[data-theme="teal"] { --ui-primary: #0d9488; --ui-primary-fg: #ffffff; --ui-ring: #0d9488; }
+.dark[data-theme="teal"], .dark [data-theme="teal"] { --ui-primary: #14b8a6; --ui-primary-fg: #042f2e; --ui-ring: #14b8a6; }
+@media (prefers-color-scheme: dark) { :root:not(.light)[data-theme="teal"] { --ui-primary: #14b8a6; --ui-primary-fg: #042f2e; --ui-ring: #14b8a6; } }
+
+[data-theme="blue"] { --ui-primary: #2563eb; --ui-primary-fg: #ffffff; --ui-ring: #2563eb; }
+.dark[data-theme="blue"], .dark [data-theme="blue"] { --ui-primary: #3b82f6; --ui-primary-fg: #ffffff; --ui-ring: #60a5fa; }
+@media (prefers-color-scheme: dark) { :root:not(.light)[data-theme="blue"] { --ui-primary: #3b82f6; --ui-primary-fg: #ffffff; --ui-ring: #60a5fa; } }
+
+[data-theme="indigo"] { --ui-primary: #4f46e5; --ui-primary-fg: #ffffff; --ui-ring: #4f46e5; }
+.dark[data-theme="indigo"], .dark [data-theme="indigo"] { --ui-primary: #6366f1; --ui-primary-fg: #ffffff; --ui-ring: #818cf8; }
+@media (prefers-color-scheme: dark) { :root:not(.light)[data-theme="indigo"] { --ui-primary: #6366f1; --ui-primary-fg: #ffffff; --ui-ring: #818cf8; } }
+
+[data-theme="violet"] { --ui-primary: #7c3aed; --ui-primary-fg: #ffffff; --ui-ring: #7c3aed; }
+.dark[data-theme="violet"], .dark [data-theme="violet"] { --ui-primary: #8b5cf6; --ui-primary-fg: #ffffff; --ui-ring: #a78bfa; }
+@media (prefers-color-scheme: dark) { :root:not(.light)[data-theme="violet"] { --ui-primary: #8b5cf6; --ui-primary-fg: #ffffff; --ui-ring: #a78bfa; } }
+
+[data-theme="rose"] { --ui-primary: #e11d48; --ui-primary-fg: #ffffff; --ui-ring: #e11d48; }
+.dark[data-theme="rose"], .dark [data-theme="rose"] { --ui-primary: #f43f5e; --ui-primary-fg: #ffffff; --ui-ring: #fb7185; }
+@media (prefers-color-scheme: dark) { :root:not(.light)[data-theme="rose"] { --ui-primary: #f43f5e; --ui-primary-fg: #ffffff; --ui-ring: #fb7185; } }
+
+[data-theme="amber"] { --ui-primary: #d97706; --ui-primary-fg: #ffffff; --ui-ring: #d97706; }
+.dark[data-theme="amber"], .dark [data-theme="amber"] { --ui-primary: #f59e0b; --ui-primary-fg: #451a03; --ui-ring: #fbbf24; }
+@media (prefers-color-scheme: dark) { :root:not(.light)[data-theme="amber"] { --ui-primary: #f59e0b; --ui-primary-fg: #451a03; --ui-ring: #fbbf24; } }
+
+[data-theme="orange"] { --ui-primary: #ea580c; --ui-primary-fg: #ffffff; --ui-ring: #ea580c; }
+.dark[data-theme="orange"], .dark [data-theme="orange"] { --ui-primary: #f97316; --ui-primary-fg: #431407; --ui-ring: #fb923c; }
+@media (prefers-color-scheme: dark) { :root:not(.light)[data-theme="orange"] { --ui-primary: #f97316; --ui-primary-fg: #431407; --ui-ring: #fb923c; } }
 
 @keyframes ui-fade-in { from { opacity: 0 } to { opacity: 1 } }
 @keyframes ui-pop-in { from { opacity: 0; transform: scale(0.96) } to { opacity: 1; transform: scale(1) } }
@@ -93,6 +147,7 @@
   body {
     background-color: var(--color-surface);
     color: var(--color-fg);
+    font-family: var(--font-sans);
   }
   dialog::backdrop {
     background: rgb(0 0 0 / 0.5);

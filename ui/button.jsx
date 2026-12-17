@@ -6,6 +6,9 @@ const variants = {
   secondary: "bg-surface-2 text-fg hover:bg-surface-2/70 border border-border",
   outline: "border border-border bg-surface text-fg hover:bg-surface-2 shadow-sm",
   ghost: "bg-transparent text-fg hover:bg-surface-2",
+  tonal: "bg-primary/10 text-primary hover:bg-primary/15 border border-transparent",
+  "flat-primary": "bg-transparent text-primary hover:bg-primary/10",
+  "primary-ghost": "bg-transparent text-primary hover:bg-primary/10",
   danger: "bg-danger text-white hover:bg-danger/90 shadow-sm",
   "danger-ghost": "bg-transparent text-danger hover:bg-danger/10",
   "danger-outline": "border border-danger/40 bg-transparent text-danger hover:bg-danger/10",
@@ -40,7 +43,7 @@ export function buttonClasses({ variant = "primary", size = "md", block = false,
 
 /**
  * Button. Server-safe (no hooks): works in Server Components and in <form action={serverAction}>.
- * @param {{variant?: "primary"|"secondary"|"outline"|"ghost"|"danger"|"danger-ghost"|"danger-outline"|"success"|"link", size?: "xs"|"sm"|"md"|"lg"|"icon"|"icon-sm", block?: boolean, loading?: boolean, leftIcon?: any, rightIcon?: any}} props
+ * @param {{variant?: "primary"|"secondary"|"outline"|"ghost"|"tonal"|"flat-primary"|"primary-ghost"|"danger"|"danger-ghost"|"danger-outline"|"success"|"link", size?: "xs"|"sm"|"md"|"lg"|"icon"|"icon-sm", block?: boolean, loading?: boolean, leftIcon?: any, rightIcon?: any}} props
  */
 export function Button({
   variant,

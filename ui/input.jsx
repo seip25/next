@@ -1,4 +1,5 @@
-import { useId } from "react";
+"use client";
+import { useId, useState } from "react";
 import { cn, focusRing } from "./utils";
 
 export const controlClasses = cn(
@@ -9,7 +10,7 @@ export const controlClasses = cn(
 );
 
 /**
- * Label + control + hint/error wrapper. Server-safe.
+ * Label + control + hint/error wrapper.
  * Used by Input, Textarea, Select and FileUpload; use it for your own controls too.
  */
 export function Field({ id, label, hint, error, required, className, children }) {
@@ -35,14 +36,49 @@ function describedBy(id, error, hint) {
   return error ? `${id}-error` : hint ? `${id}-hint` : undefined;
 }
 
+const EyeIcon = () => (
+  <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0" />
+    <circle cx="12" cy="12" r="3" />
+  </svg>
+);
+
+const EyeOffIcon = () => (
+  <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49" />
+    <path d="M14.084 14.158a3 3 0 0 1-4.242-4.242" />
+    <path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143" />
+    <path d="m2 2 20 20" />
+  </svg>
+);
+
 /**
- * Text input with label, hint, error and icons. Server-safe: usable directly in a
- * Server Component form. Pair it with errorFor(state.errors, "email") from ./utils.
+ * Text input with label, hint, error, icons, and automatic password visibility toggle.
+ * Pair it with errorFor(state.errors, "email") from ./utils.
  */
-export function Input({ id, label, hint, error, leftIcon, rightIcon, className, inputClassName, size = "md", required, ref, ...props }) {
+export function Input({
+  id,
+  label,
+  hint,
+  error,
+  leftIcon,
+  rightIcon,
+  className,
+  inputClassName,
+  size = "md",
+  required,
+  type = "text",
+  passwordToggle = true,
+  ref,
+  ...props
+}) {
   const autoId = useId();
   const inputId = id || autoId;
+  const isPassword = type === "password" && passwordToggle && !rightIcon;
+  const [showPassword, setShowPassword] = useState(false);
+  const resolvedType = isPassword && showPassword ? "text" : type;
   const height = size === "sm" ? "h-8" : size === "lg" ? "h-12 text-base" : "h-10";
+
   return (
     <Field id={inputId} label={label} hint={hint} error={error} required={required} className={className}>
       <div className="relative">
@@ -50,19 +86,33 @@ export function Input({ id, label, hint, error, leftIcon, rightIcon, className, 
         <input
           ref={ref}
           id={inputId}
+          type={resolvedType}
           required={required}
           aria-invalid={error ? true : undefined}
           aria-describedby={describedBy(inputId, error, hint)}
-          className={cn(controlClasses, height, leftIcon && "pl-9", rightIcon && "pr-9", inputClassName)}
+          className={cn(controlClasses, height, leftIcon && "pl-9", (rightIcon || isPassword) && "pr-9", inputClassName)}
           {...props}
         />
-        {rightIcon && <span className="absolute inset-y-0 right-3 flex items-center text-muted">{rightIcon}</span>}
+        {isPassword ? (
+          <button
+            type="button"
+            onClick={() => setShowPassword((v) => !v)}
+            aria-label={showPassword ? "Ocultar contraseña" : "Mostrar contraseña"}
+            aria-pressed={showPassword}
+            title={showPassword ? "Ocultar contraseña" : "Mostrar contraseña"}
+            className="absolute inset-y-0 right-1.5 my-auto inline-flex size-7 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-2 hover:text-fg"
+          >
+            {showPassword ? <EyeOffIcon /> : <EyeIcon />}
+          </button>
+        ) : rightIcon ? (
+          <span className="absolute inset-y-0 right-3 flex items-center text-muted">{rightIcon}</span>
+        ) : null}
       </div>
     </Field>
   );
 }
 
-/** Multi-line text. Server-safe. */
+/** Multi-line text. */
 export function Textarea({ id, label, hint, error, className, inputClassName, rows = 4, required, ref, ...props }) {
   const autoId = useId();
   const inputId = id || autoId;

@@ -3,11 +3,19 @@
 import { Suspense, useActionState, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Alert, Button, Card, CardBody, CardFooter, Input, buttonClasses, errorFor } from "{{UI_IMPORT}}";
+import { Alert, Button, Card, CardBody, CardFooter, CardHeader, CardTitle, CardDescription, Input, buttonClasses, errorFor } from "{{UI_IMPORT}}";
 import { resetPasswordAction } from "{{AUTH_ACTIONS_IMPORT}}";
 
 function KeyIcon() {
-  return <span className="material-icons" style={{ fontSize: 40 }} aria-hidden="true">vpn_key</span>;
+  return (
+    <div className="inline-flex size-10 items-center justify-center rounded-ui bg-primary/10 text-primary">
+      <svg className="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <circle cx="7.5" cy="15.5" r="5.5" />
+        <path d="m21 2-9.6 9.6" />
+        <path d="m15.5 7.5 3 3L22 7l-3-3" />
+      </svg>
+    </div>
+  );
 }
 
 function ResetPasswordInner() {
@@ -21,26 +29,28 @@ function ResetPasswordInner() {
   }, [initialToken]);
 
   return (
-    <Card className="w-100 mdl-shadow-8dp">
-      <div className="card-header text-white py-4 px-4 border-0" style={{ background: "var(--mdl-primary)" }}>
+    <Card className="w-full shadow-sm">
+      <CardHeader className="space-y-3">
         <KeyIcon />
-        <h1 className="h4 fw-normal mb-0 mt-2">Restablecer contraseña</h1>
-      </div>
+        <div>
+          <CardTitle className="text-xl">Restablecer contraseña</CardTitle>
+          <CardDescription>Elige una nueva contraseña segura para tu cuenta.</CardDescription>
+        </div>
+      </CardHeader>
 
-      <CardBody className="p-4">
+      <CardBody>
         {state?.success && state?.message ? (
           <Alert tone="success">{state.message}</Alert>
         ) : (
-          <form action={formAction}>
+          <form action={formAction} className="space-y-4">
             {state?.error && state?.message && (
-              <Alert tone="danger" className="mb-3">{state.message}</Alert>
+              <Alert tone="danger">{state.message}</Alert>
             )}
 
             {initialToken ? (
               <input type="hidden" name="token" value={token} />
             ) : (
               <Input
-                material
                 name="token"
                 type="text"
                 label="Token de recuperación"
@@ -52,7 +62,6 @@ function ResetPasswordInner() {
             )}
 
             <Input
-              material
               name="password"
               type="password"
               label="Nueva contraseña"
@@ -62,7 +71,7 @@ function ResetPasswordInner() {
               required
             />
 
-            <div className="d-flex justify-content-end mt-4">
+            <div className="flex justify-end pt-2">
               <Button type="submit" loading={pending}>
                 Guardar contraseña
               </Button>
@@ -71,7 +80,7 @@ function ResetPasswordInner() {
         )}
       </CardBody>
 
-      <CardFooter className="px-3">
+      <CardFooter>
         <Link href="/auth/login" className={buttonClasses({ variant: "link", size: "sm" })}>
           Ir a iniciar sesión
         </Link>
@@ -82,7 +91,7 @@ function ResetPasswordInner() {
 
 export default function ResetPasswordPage() {
   return (
-    <Suspense fallback={<div className="text-center py-5 small text-body-secondary">Cargando…</div>}>
+    <Suspense fallback={<div className="py-12 text-center text-sm text-muted">Cargando…</div>}>
       <ResetPasswordInner />
     </Suspense>
   );

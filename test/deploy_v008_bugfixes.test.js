@@ -228,8 +228,22 @@ test("init: ignores database/backups/ and wires UIProvider into a create-next-ap
     assert.match(layout, /import \{\n  Geist,\n  Geist_Mono,\n\} from "next\/font\/google";\nimport \{ UIProvider \} from "\.\.\/ui\/provider";/);
     assert.match(layout, /THEME_INIT_SCRIPT \}\} \/>/);
     assert.match(layout, /<UIProvider>\{children\}<\/UIProvider>/);
-    assert.match(layout, /<html suppressHydrationWarning lang="en" data-scroll-behavior="smooth">/);
-    assert.deepEqual(res.missingPackages, ["bootstrap", "@seip/bootstrap-material@^1.0.1", "@fontsource/roboto", "material-icons"]);
+    assert.match(layout, /<html suppressHydrationWarning lang="en">/);
+    assert.deepEqual(res.missingPackages, ["tailwindcss", "@tailwindcss/postcss"]);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("init: zero missing packages when create-next-app already provides tailwindcss and @tailwindcss/postcss", async () => {
+  const tmp = makeTmpDir("seip-v008-cna-");
+  try {
+    writeFile(
+      path.join(tmp, "package.json"),
+      JSON.stringify({ name: "cna", dependencies: { next: "16.5.0" }, devDependencies: { tailwindcss: "^4.1.0", "@tailwindcss/postcss": "^4.1.0" } })
+    );
+    const res = await runInit({ cwd: tmp, silent: true });
+    assert.deepEqual(res.missingPackages, []);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

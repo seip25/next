@@ -214,7 +214,7 @@ export async function makeAuth(options = {}) {
   }
 
   const ui = makeUi(
-    ["card", "badge", "button", "input", "alert", "theme-toggle", "provider"],
+    ["card", "badge", "button", "input", "alert", "drawer", "skeleton", "theme-toggle", "provider"],
     { cwd, dir: uiDir, silent: true }
   );
 

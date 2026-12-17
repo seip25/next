@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { cookies } from "next/headers";
 import { Auth } from "@seip/nextjs/auth";
 import { Logger } from "@seip/nextjs/logger";
+import { Skeleton } from "{{UI_IMPORT}}";
 import LogsViewer from "./logs-viewer";
 import { ADMIN_COOKIE_KEY, ADMIN_ROLES, ADMIN_SCOPE } from "../admin.config";
 
@@ -9,7 +10,14 @@ import { ADMIN_COOKIE_KEY, ADMIN_ROLES, ADMIN_SCOPE } from "../admin.config";
 // `cacheComponents` (Next.js 16+), no `export const dynamic` needed.
 export default function AdminLogsPage() {
   return (
-    <Suspense fallback={<div className="d-flex flex-column gap-3 py-2"><div className="seip-skeleton" style={{ height: "8rem" }} /><div className="seip-skeleton" style={{ height: "14rem" }} /></div>}>
+    <Suspense
+      fallback={
+        <div className="space-y-4 py-2">
+          <Skeleton className="h-32" />
+          <Skeleton className="h-56" />
+        </div>
+      }
+    >
       <AdminLogsContent />
     </Suspense>
   );
@@ -27,11 +35,11 @@ async function AdminLogsContent() {
   const initialLogs = await Logger.listLogs({ limit: 200 });
 
   return (
-    <div className="d-flex flex-column gap-4">
+    <div className="space-y-6">
       <div>
-        <h1 className="h4 mb-1 fw-semibold">Logs del sistema</h1>
-        <p className="mb-0 small text-body-secondary">
-          Registro organizado por fecha (<code className="font-monospace">logs/YYYY-MM-DD/*.log</code>) con redacción automática de datos sensibles.
+        <h1 className="text-2xl font-semibold tracking-tight text-fg">Logs del sistema</h1>
+        <p className="text-sm text-muted">
+          Registro organizado por fecha (<code className="font-mono text-xs">logs/YYYY-MM-DD/*.log</code>) con redacción automática de datos sensibles.
         </p>
       </div>
 

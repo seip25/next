@@ -59,7 +59,7 @@ test("init on a bare folder adds Next.js scripts, layout, page, jsconfig and ins
     assert.ok(fs.existsSync(path.join(dir, "app", "page.js")));
     assert.match(fs.readFileSync(path.join(dir, ".gitignore"), "utf8"), /node_modules\//);
 
-    for (const name of ["next", "react", "react-dom", "bootstrap", "@seip/bootstrap-material@^1.0.1"]) {
+    for (const name of ["next", "react", "react-dom", "tailwindcss", "@tailwindcss/postcss"]) {
       assert.ok(installs.includes(name), `instala ${name}`);
     }
     assert.deepEqual(res.missingPackages, []);
@@ -90,7 +90,7 @@ test("init never overwrites existing scripts or layout of a Next.js project", as
     assert.equal(fs.existsSync(path.join(dir, "app", "page.js")), false, "no crea página en un proyecto existente");
     assert.equal(res.layout.status, "patched");
     // Without install:true the library only reports what is missing.
-    assert.deepEqual(res.missingPackages.sort(), ["@fontsource/roboto", "@seip/bootstrap-material@^1.0.1", "bootstrap", "material-icons"]);
+    assert.deepEqual(res.missingPackages.sort(), ["@tailwindcss/postcss", "tailwindcss"]);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -104,6 +104,7 @@ test("interactive init asks for name, src/, features and installation", async ()
       "3005", // puerto
       "s", // src/
       "", // UI kit (sí)
+      "", // tema (zinc por defecto)
       "n", // auth
       "n", // admin
       "s", // SEO
@@ -136,7 +137,7 @@ test("interactive init cancelled at the summary changes nothing", async () => {
   const dir = bareFolder("seip-init-cancel-");
   try {
     const before = fs.readdirSync(dir);
-    const prompter = scriptedPrompter(["app", "", "n", "", "n", "n", "n", "n", "n", "n", "n"]);
+    const prompter = scriptedPrompter(["app", "", "n", "", "", "n", "n", "n", "n", "n", "n", "n"]);
     const res = await runInit({ cwd: dir, silent: true, prompter });
     prompter.close();
     assert.equal(res.aborted, true);
@@ -159,7 +160,7 @@ test("prompter: defaults when not interactive, retries invalid yes/no", async ()
   p.close();
 });
 
-test("dashboard uses a sidebar shell, profile inputs are material and admin dates are hydration-safe", () => {
+test("dashboard uses a sidebar shell, profile inputs use Tailwind shadcn UI and admin dates are hydration-safe", () => {
   const root = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1")), "..");
   const read = (rel) => fs.readFileSync(path.join(root, rel), "utf8");
 
@@ -167,23 +168,19 @@ test("dashboard uses a sidebar shell, profile inputs are material and admin date
   assert.match(layout, /import DashboardShell from "\.\/dashboard-shell"/);
   const shell = read("templates/auth/dashboard-shell.jsx");
   assert.match(shell, /export const DASHBOARD_NAV = \[/);
-  assert.match(shell, /seip-admin-sidebar/, "sidebar persistente en escritorio");
-  assert.match(shell, /d-lg-none/, "botón de drawer solo en móvil");
+  assert.match(shell, /hidden lg:sticky/, "sidebar persistente en escritorio");
+  assert.match(shell, /lg:hidden/, "botón de drawer solo en móvil");
   assert.match(shell, /inDrawer/, "sin cabecera duplicada en drawer");
-  assert.match(shell, /mdl-appbar/);
   assert.match(shell, /<Drawer/);
   assert.match(read("core/cli/auth.js"), /\["dashboard-shell\.jsx", path\.join\(appDir, "dashboard", "dashboard-shell\.jsx"\)\]/);
 
   const profile = read("templates/auth/profile-client.jsx");
   const inputs = profile.match(/<Input\b[\s\S]*?\/>/g) || [];
   assert.ok(inputs.length >= 6);
-  for (const input of inputs) assert.match(input, /\bmaterial\b/, input);
-  assert.match(profile, /variant="flat" loading=\{disablePending\}/);
-  assert.doesNotMatch(profile, /variant="(primary|accent|secondary|danger|outline)"/);
-  assert.equal((profile.match(/variant="tonal-accent"/g) || []).length, 1, "una sola acción tonal-accent");
+  assert.match(profile, /variant="danger-outline" loading=\{disablePending\}/);
   assert.match(read("templates/auth/login-page.jsx"), /variant: "tonal", size: "sm"/);
   const button = read("ui/button.jsx");
-  for (const v of ["tonal", "tonal-secondary", "tonal-accent", "outline-primary", "outline-secondary", "outline-accent", "flat-secondary", "info"]) {
+  for (const v of ["primary", "secondary", "outline", "ghost", "tonal", "flat-primary", "primary-ghost", "danger", "danger-ghost", "danger-outline", "success", "link"]) {
     assert.match(button, new RegExp(`"${v}": "|\\b${v}: "`), v);
   }
 
@@ -213,7 +210,7 @@ test("init uses the chosen port in npm scripts and desktop/ gets a dev launcher 
     const pkg = readJson(path.join(dir, "package.json"));
     assert.equal(pkg.scripts.dev, "next dev -p 3004");
     assert.equal(pkg.scripts.start, "next start -p 3004");
-    assert.match(fs.readFileSync(path.join(dir, "app", "layout.js"), "utf8"), /data-scroll-behavior="smooth"/);
+    assert.match(fs.readFileSync(path.join(dir, "app", "layout.js"), "utf8"), /<html lang="es" suppressHydrationWarning>/);
     assert.equal(res.desktopCreated, true);
     assert.deepEqual(installedDirs, ["desktop"]);
 

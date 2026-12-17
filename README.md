@@ -21,10 +21,10 @@ npm install @seip/nextjs
 | [`Validator`](#-validación) | Validación declarativa con i18n, `trim`, `coerce`, anti mass-assignment y XSS | `@seip/nextjs/validate` |
 | [`Upload`](#-subida-de-archivos) | Subida segura, magic bytes, `delete()`, ETag `304` y `Range` `206` | `@seip/nextjs/upload` |
 | [`TableQuery`](#-tablequery-listados-con-búsqueda-filtros-y-orden) | Búsqueda, filtros, orden y paginación del lado del servidor sin SQL injection | `@seip/nextjs/table` |
-| [UI (`make:ui`)](#-ui-componentes-con-bootstrap-5--seipbootstrap-material) | Componentes Bootstrap 5.3 + `@seip/bootstrap-material` copiados a `src/ui`: DataTable, Toast, Modal, Combobox, CommandPalette… | CLI |
+| [UI (`make:ui`)](#-ui-componentes-con-tailwind-css-v4-estilo-shadcn) | Componentes Tailwind CSS v4 estilo shadcn con temas configurables (`--theme`) copiados a `src/ui`: DataTable, Toast, Modal, Combobox, CommandPalette… | CLI |
 | [`Metrics`](#-métricas-del-servidor) | Telemetría real de CPU, RAM, disco, proceso Node y latencia de BD | `@seip/nextjs/metrics` |
 | [Panel Admin (`admin`)](#-panel-de-administración-cli--roles--datatable) | Panel listo para usar con 2FA, roles, métricas, caché (purga total/por tag), visor de logs (`/admin/logs`) y modelos/fuentes solo lectura | `@seip/nextjs/admin` + CLI |
-| [Auth Templates (`make:auth`)](#-auth-templates-better-auth-y-mailer-en-desarrollo) | Páginas Material en `/auth/*` + `/dashboard/*` (login, register, reset, profile 2FA), `proxy.js/ts` y puente `better-auth` | CLI |
+| [Auth Templates (`make:auth`)](#-auth-templates-better-auth-y-mailer-en-desarrollo) | Páginas shadcn en `/auth/*` + `/dashboard/*` (login, register, reset, profile 2FA), `proxy.js/ts` y puente `better-auth` | CLI |
 | [`Cache`](#-caché-con-prefijo-redis-y-use-cache) | Tags y claves con prefijo (`CACHE_PREFIX`/`APP_NAME`), `use cache`, memoria LRU y cliente Redis nativo (`REDIS_URL`) | `@seip/nextjs/cache` |
 | [`Logger`](#-logger-estructurado-y-visor-en-admin) | Logs por carpeta diaria (`logs/YYYY-MM-DD/*.log`), redacción de secretos y registro automático de errores 500 | `@seip/nextjs/logger` |
 | [`Security`](#-seguridad-headers-y-csp) | Headers OWASP, CSP nonce y verificación CSRF `Origin` para Next.js | `@seip/nextjs/security` |
@@ -42,7 +42,7 @@ npm install @seip/nextjs
 | [`Seo`](#-seo-sitemap-y-robots) | `sitemap.xml` y `robots.txt` que excluyen rutas privadas | `@seip/nextjs/seo` |
 | [`WebSocketManager`](#-websocket) | Servidor WebSocket con salas y auth (worker de PM2) | `@seip/nextjs/ws` |
 | [`Config`](#-config-y-modo-desktop) | Rutas de la app y datos de usuario (VPS / Electron) | `@seip/nextjs/config` |
-| [Init (`init`)](#-cli) | Inicializa un proyecto Next.js con `.env`, `JWT_SECRET`, `standalone`, Bootstrap Material y estructura base | CLI |
+| [Init (`init`)](#-cli) | Inicializa un proyecto Next.js con `.env`, `JWT_SECRET`, `standalone`, Tailwind CSS v4 (`--theme`) y estructura base | CLI |
 | [Deploy VPS (`deploy`)](#-despliegue-en-vps-pm2--nginx) | Empaqueta `deploy/<version>/` (`ecosystem.config.cjs`, `nginx.conf`, `.tar.gz`) y despliega por SSH/SCP a `/var/www/<app>` | CLI |
 | [Desktop (`make:desktop` / `desktop:sync`)](#-aplicación-de-escritorio-electron) | Carpeta `desktop/` separada: ruta inicial, rutas excluidas, auto login offline, menús, manual, preferencias, sin secretos del servidor e instaladores | CLI |
 
@@ -69,7 +69,7 @@ npm install @seip/nextjs
 - [Validación](#-validación)
 - [Subida de archivos](#-subida-de-archivos)
 - [TableQuery](#-tablequery-listados-con-búsqueda-filtros-y-orden)
-- [UI: componentes con Bootstrap 5 + @seip/bootstrap-material](#-ui-componentes-con-bootstrap-5--seipbootstrap-material)
+- [UI: componentes con Tailwind CSS v4 (estilo shadcn)](#-ui-componentes-con-tailwind-css-v4-estilo-shadcn)
 - [Métricas del servidor](#-métricas-del-servidor)
 - [Panel de Administración](#-panel-de-administración-cli--roles--datatable)
 - [Generador de CRUD (make:crud)](#-generador-de-crud-makecrud)
@@ -105,7 +105,7 @@ npm install @seip/nextjs
 | Node.js | **22.13+** (recomendado 22 LTS o 24) | `node:sqlite` nativo sin flags. Con Node < 22.13 instala `better-sqlite3`. |
 | Next.js | **16.x** (probado con 16.4.6, Turbopack) | También funciona con 15.x. Usa la versión parcheada más reciente. |
 | React | 19 | La que trae Next 16. |
-| Bootstrap + Material | **Bootstrap 5.3 + `@seip/bootstrap-material`** | Solo si usas los componentes de `make:ui` / templates (`auth`, `admin`, `crud`). |
+| Tailwind CSS v4 | **Tailwind CSS v4 (`tailwindcss` + `@tailwindcss/postcss`)** | Ya viene incluido en `create-next-app` (sin dependencias UI extra). |
 | Electron | **35+** (el scaffold usa 45) | Solo para desktop. Necesario para tener `node:sqlite`. |
 
 > Mantén Next.js actualizado dentro de la línea 16.x: las versiones nuevas incluyen parches de
@@ -123,7 +123,7 @@ npm install @seip/nextjs
 Dependencias **opcionales** (son `peerDependencies` opcionales: instala solo lo que uses):
 
 ```bash
-npm install bootstrap @seip/bootstrap-material @fontsource/roboto material-icons   # UI Material Design sobre Bootstrap 5.3
+npm install -D tailwindcss @tailwindcss/postcss   # Solo si tu proyecto no trae Tailwind v4 (create-next-app ya lo incluye)
 npm install pg               # PostgreSQL
 npm install mysql2           # MySQL / MariaDB
 npm install better-sqlite3   # SQLite en Node < 22.13 (en Node 22.13+ se usa node:sqlite nativo)
@@ -1009,42 +1009,37 @@ el selector de "Filas" cambia `?limit=`; mantén sus opciones (`pageSizeOptions`
 
 ---
 
-## 🎨 UI: componentes con Bootstrap 5 + `@seip/bootstrap-material`
+## 🎨 UI: componentes con Tailwind CSS v4 (estilo shadcn)
 
-Suite de componentes Material Design que se **copian a tu proyecto** (editables libremente): React 19 + **Bootstrap 5.3** + [`@seip/bootstrap-material`](https://github.com/seip25/bootstrap-material) (sin Tailwind CSS). Accesibles (teclado, ARIA, `<dialog>` nativo), responsive y con modo claro/oscuro vía `data-bs-theme` y `window.MDL`.
+Suite de componentes estilo **shadcn** que se **copian a tu proyecto** (editables libremente): React 19 + **Tailwind CSS v4** + tokens semánticos en `ui/theme.css` (cero paquetes UI externos). Accesibles (teclado, ARIA, `<dialog>` nativo), responsive, con modo claro/oscuro (`.dark` / `.light` + `prefers-color-scheme`) y **temas de color configurables** (`zinc`, `slate`, `green`, `emerald`, `teal`, `blue`, `indigo`, `violet`, `rose`, `amber`, `orange`).
 
 ```bash
-npx seip make:ui                        # todos los componentes en src/ui (o ui/ si no hay src/)
+npx seip make:ui                        # todos los componentes en src/ui (tema zinc por defecto)
+npx seip make:ui --theme=emerald        # fija el color primario (emerald, teal, blue, indigo...)
 npx seip make:ui datatable toast modal  # solo algunos (copia sus dependencias)
-npx seip make:ui --list                 # lista con descripción
+npx seip make:ui --list                 # lista componentes y temas disponibles
 npx seip make:ui --dir=components/ui    # otra carpeta
 npx seip make:ui button --force         # reemplaza archivos existentes (si no, no los toca)
 ```
 
 El comando:
 1. Copia los componentes + `theme.css` + `utils.js` y genera `index.js` para importar todo junto.
-2. Agrega las fuentes locales (`@fontsource/roboto` y `material-icons`), `@import "bootstrap/dist/css/bootstrap.min.css";`, `@import "@seip/bootstrap-material/css/min";` y `@import "../ui/theme.css";` a tu `globals.css`.
-3. Avisa si falta instalar `bootstrap`, `@seip/bootstrap-material`, `@fontsource/roboto` o `material-icons`.
+2. Configura `@import "tailwindcss";` y `@import "../ui/theme.css";` en tu `globals.css` (reemplazando el boilerplate de `create-next-app` con respaldo `.bak`).
+3. Crea `postcss.config.mjs` con `@tailwindcss/postcss` si no existe.
 
-Iconos: usa Material Icons por nombre, `<span className="material-icons">home</span>` ([catálogo](https://fonts.google.com/icons?icon.set=Material+Icons)). Los componentes de `ui/` mantienen sus SVG internos para funcionar aunque copies uno suelto.
+Iconos: los componentes incluyen sus propios SVG inline ligeros (sin fuentes externas ni peticiones a CDN).
 
 ### Puesta en marcha
 
+En un proyecto creado con `create-next-app` (que ya trae Tailwind CSS v4), no necesitas instalar nada adicional:
+
 ```bash
-npm install bootstrap @seip/bootstrap-material @fontsource/roboto material-icons
-npx seip make:ui
+npx seip make:ui --theme=emerald
 ```
 
 ```css
 /* src/app/globals.css */
-/* Roboto + Material Icons desde node_modules: funcionan sin internet y en desktop */
-@import "@fontsource/roboto/300.css";
-@import "@fontsource/roboto/400.css";
-@import "@fontsource/roboto/500.css";
-@import "@fontsource/roboto/700.css";
-@import "material-icons/iconfont/filled.css";
-@import "bootstrap/dist/css/bootstrap.min.css";
-@import "@seip/bootstrap-material/css/min";
+@import "tailwindcss";
 @import "../ui/theme.css";
 ```
 
@@ -1061,7 +1056,7 @@ export default function RootLayout({ children }) {
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
       <body>
-        <UIProvider>{children}</UIProvider> {/* toasts, snackbar, confirm y ripple MDL */}
+        <UIProvider>{children}</UIProvider> {/* toasts + confirm */}
       </body>
     </html>
   );
@@ -1073,7 +1068,7 @@ import { Button, Input, DataTable } from "@/ui";      // barrel
 import { Button } from "@/ui/button";                 // o archivo por archivo
 ```
 
-> **Estilo Material Design Lite incluido**: `<Input material />` activa textfields subrayados con etiqueta flotante (`.mdl-textfield`), `variant="link"` / `"link-accent"` renderizan botones flat en mayúsculas acentuados (`btn-flat-primary` / `btn-flat-accent`), `ConfirmProvider` usa acciones flat `CANCELAR` / `ACEPTAR`, y `.seip-appbar-accent` añade la línea inferior rosa (`--mdl-accent`) en headers `.mdl-appbar`.
+> **Temas configurables en tiempo real**: además de `--theme=<color>` en `init` / `make:ui`, puedes cambiar el color de acento en cualquier momento con `<html data-theme="indigo">` (o sobre cualquier contenedor). Soporta `zinc`, `slate`, `green`, `emerald`, `teal`, `blue`, `indigo`, `violet`, `rose`, `amber` y `orange` en modo claro y oscuro.
 
 El alias `@/*` viene en `create-next-app`. Si no lo tienes, usa rutas relativas o agrega en
 `jsconfig.json`/`tsconfig.json`: `{ "compilerOptions": { "paths": { "@/*": ["./src/*"] } } }`.
@@ -1150,18 +1145,17 @@ import { Button, buttonClasses } from "@/ui";
 <Link href="/nuevo" className={buttonClasses({ variant: "secondary" })}>Crear</Link>
 ```
 
-Variantes (requieren `@seip/bootstrap-material` 1.0.1+ para tonal, outlined y `flat-secondary`):
+Variantes disponibles:
 
 | Énfasis | Variantes |
 |---|---|
-| Alto (raised) | `primary`, `secondary`, `accent`, `light`, `dark` |
-| Medio (tonal) | `tonal`, `tonal-secondary`, `tonal-accent` |
-| Outlined | `outline`, `outline-primary`, `outline-secondary`, `outline-accent`, `outline-success`, `outline-warning`, `outline-danger`, `outline-info` |
-| Bajo (flat) | `flat` / `ghost`, `flat-primary` / `link`, `flat-secondary`, `flat-accent` / `link-accent` |
-| Semánticas | `success`, `warning`, `danger`, `info`, `danger-ghost`, `danger-outline` |
+| Alto | `primary`, `secondary` |
+| Medio | `tonal`, `outline` |
+| Bajo | `ghost`, `flat-primary` (`primary-ghost`), `link` |
+| Semánticas | `success`, `danger`, `danger-ghost`, `danger-outline` |
 
-Usa `tonal` para acciones secundarias junto a un `primary` (p. ej. "Crear cuenta" en el login).
-Tamaños: `xs`, `sm`, `md`, `lg`, `icon`, `icon-sm`, `fab`, `fab-mini`, `fab-plain`.
+Usa `tonal` para acciones secundarias junto a un `primary` (p. ej. "Crear cuenta" en el login) y `flat-primary` para acciones en tablas (`Editar`).
+Tamaños: `xs`, `sm`, `md`, `lg`, `icon`, `icon-sm`.
 
 ### Input, Textarea, Select, Checkbox, Switch
 
@@ -2022,11 +2016,11 @@ npx seip make:auth
 npx seip make:auth --better-auth
 ```
 
-Crea (auto-detectando `src/` o raíz, JS o TypeScript, con diseño Material Bootstrap):
+Crea (auto-detectando `src/` o raíz, JS o TypeScript, con diseño Tailwind CSS v4 estilo shadcn):
 - Modelo `models/user.js` (con campos 2FA TOTP y tokens de recuperación) y tabla `users`.
 - `actions/auth.js` (`register`, `login`, `verifyLoginOtp`, `forgotPassword`, `resetPassword`, `updateProfile`, `changePassword`, `beginTwoFactorSetup`, `confirmTwoFactorSetup`, `disableTwoFactor`, `logout`).
-- Layouts dedicados con `robots: { index: false, follow: false }` en `/auth/layout.jsx` y `/dashboard/layout.jsx` (AppBar con línea de acento pink `--mdl-accent`).
-- `/dashboard` tiene la barra azul siempre visible con un botón "Menú" que abre un drawer lateral (`dashboard/dashboard-shell.jsx`), en todos los tamaños de pantalla. Para agregar links edita el arreglo `DASHBOARD_NAV`: `{ href: "/dashboard/orders", label: "Pedidos", icon: "list" }` (opcional `exact` y `roles`).
+- Layouts dedicados con `robots: { index: false, follow: false }` en `/auth/layout.jsx` y `/dashboard/layout.jsx`.
+- `/dashboard` tiene sidebar persistente en escritorio y drawer lateral en móvil (`dashboard/dashboard-shell.jsx`). Para agregar links edita el arreglo `DASHBOARD_NAV`: `{ href: "/dashboard/orders", label: "Pedidos", icon: "receipt_long" }` (opcional `exact` y `roles`).
 - Páginas listas en `/auth/login`, `/auth/register`, `/auth/forgot-password`, `/auth/reset-password`, `/dashboard` y `/dashboard/profile` (incluyendo QR SVG TOTP y códigos de recuperación).
 - `proxy.js` (o `proxy.ts` si existe `tsconfig.json`) protegiendo `/dashboard/:path*` y `/admin/:path*` con `Auth.handleProxy`.
 
@@ -2454,7 +2448,7 @@ documentación de electron-builder.
 | `revalidateTag` con un argumento está deprecado | Next 16 pide perfil | Usa `revalidateTag(tag, "max")` en tu código; `Model` ya lo hace. |
 | `[AUTH ERROR] JWT_SECRET is not configured` | Falta la variable | Defínela (32+ caracteres en producción). |
 | `useConfirm() requires <ConfirmProvider>` | Falta el provider | Envuelve el layout con `<UIProvider>`. |
-| Los componentes UI se ven sin estilos | Faltan `bootstrap` / `@seip/bootstrap-material` o `theme.css` | Instala `npm install bootstrap @seip/bootstrap-material` e importa los CSS en `globals.css`. |
+| Los componentes UI se ven sin estilos | Faltan `tailwindcss`/`@tailwindcss/postcss`, `postcss.config.mjs` o `theme.css` | Instala `npm install -D tailwindcss @tailwindcss/postcss` y ejecuta `npx seip make:ui`. |
 
 Notas para Next 16:
 - `proxy.js` reemplaza a `middleware.js` y corre en Node.js: `Auth.handleProxy` y `RateLimit`

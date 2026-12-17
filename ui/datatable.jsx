@@ -353,7 +353,7 @@ export function DataTable({
     return (
       <div className={cn("flex flex-wrap items-center gap-1", forceButtons ? "justify-start" : "justify-end")}>
         {list.map((a) => {
-          const variant = a.variant || (a.danger ? "danger-ghost" : "outline");
+          const variant = a.variant || (a.danger ? "danger-ghost" : "flat-primary");
           const cls = buttonClasses({ variant, size: iconsOnly && a.icon ? "icon-sm" : "xs" });
           const content = iconsOnly && a.icon ? a.icon : <>{a.icon}{a.label}</>;
           const disabled = a.disabled?.(row);

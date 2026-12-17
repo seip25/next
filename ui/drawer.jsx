@@ -41,7 +41,7 @@ export function Drawer({ open, onClose, side = "right", title, footer, className
         if (e.target === ref.current) onClose?.();
       }}
       aria-labelledby={title ? titleId : undefined}
-      className={cn("max-w-none border-border bg-surface p-0 text-fg shadow-2xl", placements[side] || placements.right, className)}
+      className={cn("border-border bg-surface p-0 text-fg shadow-2xl", placements[side] || placements.right, className)}
     >
       {open && (
         <div className="flex h-full flex-col">

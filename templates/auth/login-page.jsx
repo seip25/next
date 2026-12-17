@@ -3,11 +3,18 @@
 import { Suspense, useActionState, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Alert, Button, Card, CardBody, CardFooter, Input, buttonClasses, errorFor } from "{{UI_IMPORT}}";
+import { Alert, Button, Card, CardBody, CardFooter, CardHeader, CardTitle, CardDescription, Input, buttonClasses, errorFor } from "{{UI_IMPORT}}";
 import { loginAction, verifyLoginOtpAction } from "{{AUTH_ACTIONS_IMPORT}}";
 
 function AccountIcon() {
-  return <span className="material-icons" style={{ fontSize: 40 }} aria-hidden="true">account_circle</span>;
+  return (
+    <div className="inline-flex size-10 items-center justify-center rounded-ui bg-primary/10 text-primary">
+      <svg className="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <circle cx="12" cy="8" r="4" />
+        <path d="M20 21a8 8 0 0 0-16 0" />
+      </svg>
+    </div>
+  );
 }
 
 function LoginFormInner() {
@@ -40,30 +47,31 @@ function LoginFormInner() {
   const inOtpStep = Boolean(challengeToken);
 
   return (
-    <Card className="w-100 mdl-shadow-8dp">
-      <div className="card-header text-white py-4 px-4 border-0" style={{ background: "var(--mdl-primary)" }}>
+    <Card className="w-full shadow-sm">
+      <CardHeader className="space-y-3">
         <AccountIcon />
-        <h1 className="h4 fw-normal mb-0 mt-2">
-          {inOtpStep ? "Verificación en dos pasos" : "Iniciar sesión"}
-        </h1>
-        {inOtpStep && (
-          <p className="mb-0 mt-1 small" style={{ opacity: 0.85 }}>
-            Ingresa el código para {challengeEmail}
-          </p>
-        )}
-      </div>
+        <div>
+          <CardTitle className="text-xl">
+            {inOtpStep ? "Verificación en dos pasos" : "Iniciar sesión"}
+          </CardTitle>
+          <CardDescription>
+            {inOtpStep
+              ? `Ingresa el código para ${challengeEmail}`
+              : "Ingresa tus credenciales para acceder a tu cuenta."}
+          </CardDescription>
+        </div>
+      </CardHeader>
 
-      <CardBody className="p-4">
+      <CardBody>
         {!inOtpStep ? (
-          <form key="login-form" action={loginFormAction}>
+          <form key="login-form" action={loginFormAction} className="space-y-4">
             <input type="hidden" name="next" value={nextUrl} />
 
             {loginState?.error && loginState?.message && (
-              <Alert tone="danger" className="mb-3">{loginState.message}</Alert>
+              <Alert tone="danger">{loginState.message}</Alert>
             )}
 
             <Input
-              material
               name="email"
               type="email"
               label="Email"
@@ -75,7 +83,6 @@ function LoginFormInner() {
             />
 
             <Input
-              material
               name="password"
               type="password"
               label="Contraseña"
@@ -84,7 +91,7 @@ function LoginFormInner() {
               required
             />
 
-            <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
               <Link
                 href="/auth/forgot-password"
                 className={buttonClasses({ variant: "link", size: "sm" })}
@@ -97,15 +104,14 @@ function LoginFormInner() {
             </div>
           </form>
         ) : (
-          <form key="otp-form" action={otpFormAction}>
+          <form key="otp-form" action={otpFormAction} className="space-y-4">
             <input type="hidden" name="challengeToken" value={challengeToken} />
 
             {otpState?.error && otpState?.message && (
-              <Alert tone="danger" className="mb-3">{otpState.message}</Alert>
+              <Alert tone="danger">{otpState.message}</Alert>
             )}
 
             <Input
-              material
               name="code"
               type="text"
               label="Código 2FA o de recuperación"
@@ -114,10 +120,10 @@ function LoginFormInner() {
               required
             />
 
-            <div className="d-flex justify-content-between align-items-center gap-2 mt-4">
+            <div className="flex items-center justify-between gap-2 pt-2">
               <Button
                 type="button"
-                variant="flat"
+                variant="ghost"
                 size="sm"
                 onClick={() => setChallengeToken("")}
               >
@@ -132,8 +138,8 @@ function LoginFormInner() {
       </CardBody>
 
       {!inOtpStep && (
-        <CardFooter className="justify-content-between px-3">
-          <span className="small text-body-secondary ps-2">¿No tienes cuenta?</span>
+        <CardFooter className="flex items-center justify-between">
+          <span className="text-sm text-muted">¿No tienes cuenta?</span>
           <Link href="/auth/register" className={buttonClasses({ variant: "tonal", size: "sm" })}>
             Crear cuenta
           </Link>
@@ -145,7 +151,7 @@ function LoginFormInner() {
 
 export default function LoginPage() {
   return (
-    <Suspense fallback={<div className="text-center py-5 small text-body-secondary">Cargando…</div>}>
+    <Suspense fallback={<div className="py-12 text-center text-sm text-muted">Cargando…</div>}>
       <LoginFormInner />
     </Suspense>
   );

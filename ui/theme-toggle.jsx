@@ -64,12 +64,21 @@ export function useTheme(storageKey = STORAGE_KEY) {
       applyThemeClass(next);
       setResolved(computeResolved(next));
     };
+    const onThemeEvent = (e) => {
+      const raw = e?.detail;
+      const next = raw === "dark" || raw === "light" ? raw : "system";
+      setThemeState(next);
+      applyThemeClass(next);
+      setResolved(computeResolved(next));
+    };
 
     mq?.addEventListener?.("change", onMq);
     window.addEventListener("storage", onStorage);
+    window.addEventListener("seip-theme-change", onThemeEvent);
     return () => {
       mq?.removeEventListener?.("change", onMq);
       window.removeEventListener("storage", onStorage);
+      window.removeEventListener("seip-theme-change", onThemeEvent);
     };
   }, [storageKey, computeResolved]);
 
@@ -82,6 +91,9 @@ export function useTheme(storageKey = STORAGE_KEY) {
       try {
         if (mode === "system") localStorage.removeItem(storageKey);
         else localStorage.setItem(storageKey, mode);
+      } catch {}
+      try {
+        window.dispatchEvent(new CustomEvent("seip-theme-change", { detail: mode }));
       } catch {}
     },
     [storageKey, computeResolved]

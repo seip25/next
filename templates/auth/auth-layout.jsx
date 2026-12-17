@@ -7,14 +7,12 @@ export const metadata = {
 
 export default function AuthLayout({ children }) {
   return (
-    <div className="min-vh-100 d-flex flex-column">
-      <div className="d-flex justify-content-end p-3">
+    <div className="min-h-dvh flex flex-col bg-surface-2/50">
+      <div className="flex justify-end p-4">
         <ThemeToggle />
       </div>
-      <main className="flex-grow-1 d-flex align-items-center justify-content-center px-3 pb-5">
-        <div className="w-100" style={{ maxWidth: "26rem" }}>
-          {children}
-        </div>
+      <main className="flex-1 flex items-center justify-center px-4 pb-12">
+        <div className="w-full max-w-md">{children}</div>
       </main>
     </div>
   );

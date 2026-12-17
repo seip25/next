@@ -20,44 +20,52 @@ function makeTmpDir(prefix) {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 }
 
-test("UI & Templates use Bootstrap 5 + @seip/bootstrap-material with zero Tailwind directives", () => {
+test("UI & Templates use Tailwind CSS v4 (shadcn-style) with configurable themes and zero Bootstrap classes", () => {
   const themeCss = fs.readFileSync(path.join(REPO_ROOT, "ui", "theme.css"), "utf8");
-  assert.doesNotMatch(themeCss, /@import\s+["']tailwindcss["']/);
-  assert.doesNotMatch(themeCss, /@theme\s+inline/);
-  assert.match(themeCss, /@seip\/bootstrap-material/);
+  assert.match(themeCss, /@custom-variant\s+dark/);
+  assert.match(themeCss, /@theme\s+inline/);
+  assert.match(themeCss, /\[data-theme="emerald"\]/);
+  assert.doesNotMatch(themeCss, /@seip\/bootstrap-material/);
 
-  const tmp = makeTmpDir("seip-bs-ui-");
+  const tmp = makeTmpDir("seip-tw-ui-");
   try {
     fs.mkdirSync(path.join(tmp, "src", "app"), { recursive: true });
-    fs.writeFileSync(path.join(tmp, "package.json"), JSON.stringify({ name: "bs-demo", dependencies: { bootstrap: "^5.3.3", "@seip/bootstrap-material": "^1.0.0" } }));
-    fs.writeFileSync(path.join(tmp, "src", "app", "globals.css"), '@import "tailwindcss";\nbody { margin: 0; }\n');
+    fs.writeFileSync(path.join(tmp, "package.json"), JSON.stringify({ name: "tw-demo", devDependencies: { tailwindcss: "^4.1.0", "@tailwindcss/postcss": "^4.1.0" } }));
+    fs.writeFileSync(path.join(tmp, "src", "app", "globals.css"), '@import "bootstrap/dist/css/bootstrap.min.css";\nbody { margin: 0; }\n');
 
-    const res = makeUi(["button", "datatable", "theme-toggle"], { cwd: tmp, silent: true });
+    const res = makeUi(["button", "datatable", "theme-toggle"], { cwd: tmp, theme: "teal", silent: true });
     assert.ok(res.copied.includes("theme.css"));
     assert.ok(res.copied.includes("button.jsx"));
     assert.ok(res.copied.includes("datatable.jsx"));
+    assert.equal(res.theme, "teal");
 
-    // Must not generate postcss.config.mjs for Tailwind
-    assert.equal(fs.existsSync(path.join(tmp, "postcss.config.mjs")), false);
+    // Creates postcss.config.mjs for @tailwindcss/postcss
+    assert.equal(fs.existsSync(path.join(tmp, "postcss.config.mjs")), true);
+    assert.match(fs.readFileSync(path.join(tmp, "postcss.config.mjs"), "utf8"), /@tailwindcss\/postcss/);
 
-    // globals.css updated cleanly to Bootstrap + @seip/bootstrap-material
+    // Bakes chosen theme preset into copied theme.css
+    const copiedTheme = fs.readFileSync(path.join(tmp, "src", "ui", "theme.css"), "utf8");
+    assert.match(copiedTheme, /--ui-primary:\s*#0d9488;/);
+
+    // Rejects unknown theme preset
+    assert.throws(() => makeUi(["button"], { cwd: tmp, theme: "neon-invalid", silent: true }), /Tema desconocido/);
+
+    // globals.css imports tailwindcss + theme.css
     const css = fs.readFileSync(path.join(tmp, "src", "app", "globals.css"), "utf8");
-    assert.doesNotMatch(css, /@import\s+["']tailwindcss["']/);
-    assert.match(css, /bootstrap\/dist\/css\/bootstrap\.min\.css/);
-    assert.match(css, /@seip\/bootstrap-material\/css\/min/);
+    assert.match(css, /@import\s+["']tailwindcss["']/);
     assert.match(css, /theme\.css/);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
 
-test("runInit scaffolds .env with strong JWT_SECRET, standalone next.config, globals.css, and Bootstrap Material UI", async () => {
+test("runInit scaffolds .env with strong JWT_SECRET, standalone next.config, globals.css, and Tailwind v4 UI", async () => {
   const tmp = makeTmpDir("seip-init-");
   try {
     fs.mkdirSync(path.join(tmp, "src", "app"), { recursive: true });
     fs.writeFileSync(path.join(tmp, "package.json"), JSON.stringify({ name: "mi-proyecto", version: "0.1.0" }));
 
-    const res = await runInit({ cwd: tmp, agents: true, silent: true });
+    const res = await runInit({ cwd: tmp, agents: true, theme: "emerald", silent: true });
     assert.equal(res.appName, "mi-proyecto");
     assert.equal(res.env.created, true);
     assert.ok(res.agentFiles.includes("AGENTS.md"));
@@ -76,8 +84,9 @@ test("runInit scaffolds .env with strong JWT_SECRET, standalone next.config, glo
     assert.match(nextCfg, /output:\s*["']standalone["']/);
 
     const globalsCss = fs.readFileSync(path.join(tmp, "src", "app", "globals.css"), "utf8");
-    assert.match(globalsCss, /bootstrap\/dist\/css\/bootstrap\.min\.css/);
-    assert.match(globalsCss, /@seip\/bootstrap-material\/css\/min/);
+    assert.match(globalsCss, /@import\s+["']tailwindcss["']/);
+    assert.match(globalsCss, /theme\.css/);
+    assert.match(fs.readFileSync(path.join(tmp, "src", "ui", "theme.css"), "utf8"), /--ui-primary:\s*#059669;/);
 
     assert.ok(fs.existsSync(path.join(tmp, "src", "models")));
     assert.ok(fs.existsSync(path.join(tmp, "src", "services")));

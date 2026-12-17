@@ -275,13 +275,13 @@ export function CrudForm({ mode = "create", initialValues = {} }) {
   };
 
   return (
-    <div className="mx-auto d-flex flex-column gap-3" style={{ maxWidth: "42rem" }}>
-      <nav aria-label="Breadcrumb" className="small text-body-secondary">
-        <Link href={${JSON.stringify(routePath)}} className="text-decoration-none">
+    <div className="mx-auto max-w-2xl space-y-4">
+      <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-sm text-muted">
+        <Link href={${JSON.stringify(routePath)}} className="hover:text-fg">
           ${label}
         </Link>
-        <span className="mx-2">/</span>
-        <span>{isEdit ? "Editar" : "Nuevo"}</span>
+        <span>/</span>
+        <span className="text-fg">{isEdit ? "Editar" : "Nuevo"}</span>
       </nav>
       <Card>
         <CardHeader
@@ -289,7 +289,7 @@ export function CrudForm({ mode = "create", initialValues = {} }) {
           description={isEdit ? "Modifica los campos necesarios y guarda los cambios" : "Completa los datos para crear el registro"}
         />
       <CardBody>
-        <form action={formAction} className="d-flex flex-column gap-3">
+        <form action={formAction} className="space-y-4">
           {isEdit && initialValues?.[${JSON.stringify(primaryKey)}] !== undefined && (
             <input
               type="hidden"
@@ -373,8 +373,8 @@ export function CrudForm({ mode = "create", initialValues = {} }) {
             );
           })}
 
-          <div className="d-flex flex-wrap align-items-center justify-content-end gap-2 pt-2">
-            <Link href={${JSON.stringify(routePath)}} className={buttonClasses({ variant: "flat" })}>
+          <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
+            <Link href={${JSON.stringify(routePath)}} className={buttonClasses({ variant: "ghost" })}>
               Cancelar
             </Link>
             <Button type="submit" loading={pending}>
@@ -416,7 +416,7 @@ function LocalDate({ value }) {
 
 function formatCell(col, value) {
   if (value === null || value === undefined || value === "") {
-    return <span className="text-body-secondary">—</span>;
+    return <span className="text-muted">—</span>;
   }
   if (col.type === "boolean" || col.type === "bool") {
     const active = value === true || value === 1 || value === "1" || value === "true";
@@ -425,7 +425,7 @@ function formatCell(col, value) {
   if (col.type === "datetime" || col.type === "date" || col.type === "timestamp") {
     const d = new Date(value);
     if (!Number.isNaN(d.getTime())) {
-      return <span className="seip-tabular small text-body-secondary"><LocalDate value={d} /></span>;
+      return <span className="tabular-nums text-xs text-muted"><LocalDate value={d} /></span>;
     }
   }
   return String(value);
@@ -491,19 +491,19 @@ export default CrudTable;
 function buildListPageFile({ modelImportStmt, uiImport, label, routePath, primaryKey, needsAuth }) {
   const singular = singularizeLabel(label);
   const backLink = needsAuth
-    ? `\n        <Link href="/dashboard" className="small text-decoration-none text-body-secondary d-inline-flex align-items-center gap-1 mb-1"><span className="material-icons" style={{ fontSize: 16 }} aria-hidden="true">arrow_back</span><span>Volver al panel</span></Link>`
+    ? `\n        <Link href="/dashboard" className="mb-1 inline-flex items-center gap-1 text-xs text-muted hover:text-fg"><svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m12 19-7-7 7-7" /><path d="M19 12H5" /></svg><span>Volver al panel</span></Link>`
     : "";
   return `import { Suspense } from "react";
 import Link from "next/link";
 import { connection } from "next/server";
-import { buttonClasses } from ${JSON.stringify(uiImport)};
+import { Skeleton, buttonClasses } from ${JSON.stringify(uiImport)};
 ${modelImportStmt}
 import CrudTable from "./table";${needsAuth ? `\nimport { requireCrudSession } from "./require-session";` : ""}
 
 // Rendered per request (connection()) inside <Suspense>: works with and without \`cacheComponents\`.
 export default function CrudListPage() {
   return (
-    <Suspense fallback={<div className="container py-4" style={{ maxWidth: "72rem" }}><div className="seip-skeleton" style={{ height: "14rem" }} /></div>}>
+    <Suspense fallback={<div className="mx-auto max-w-6xl px-4 py-8"><Skeleton className="h-56" /></div>}>
       <CrudListContent />
     </Suspense>
   );
@@ -515,14 +515,14 @@ async function CrudListContent() {
   const plainRows = JSON.parse(JSON.stringify(rows || []));
 
   return (
-    <div className="container py-4 d-flex flex-column gap-4" style={{ maxWidth: "72rem" }}>
-      <div className="d-flex flex-wrap align-items-center justify-content-between gap-3">
+    <div className="mx-auto max-w-6xl space-y-6 px-4 py-8">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>${backLink}
-          <h1 className="h4 mb-1 fw-semibold">${label}</h1>
-          <p className="mb-0 small text-body-secondary">Listado y gestión de registros</p>
+          <h1 className="text-2xl font-semibold tracking-tight text-fg">${label}</h1>
+          <p className="text-sm text-muted">Listado y gestión de registros</p>
         </div>
         <Link href="${routePath}/new" className={buttonClasses({ variant: "primary" })}>
-          <span className="material-icons" style={{ fontSize: 18 }} aria-hidden="true">add</span>
+          <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14" /><path d="M12 5v14" /></svg>
           <span>Nuevo ${singular}</span>
         </Link>
       </div>
@@ -551,16 +551,17 @@ export async function requireCrudSession() {
 `;
 }
 
-function buildNewPageFile({ needsAuth } = {}) {
+function buildNewPageFile({ uiImport, needsAuth } = {}) {
   if (needsAuth) {
     return `import { Suspense } from "react";
+import { Skeleton } from ${JSON.stringify(uiImport)};
 import { requireCrudSession } from "../require-session";
 import CrudForm from "../form";
 
 // Session is checked inside <Suspense> (cookies are request data): works with and without \`cacheComponents\`.
 export default function NewItemPage() {
   return (
-    <Suspense fallback={<div className="container py-4" style={{ maxWidth: "56rem" }}><div className="seip-skeleton" style={{ height: "16rem" }} /></div>}>
+    <Suspense fallback={<div className="mx-auto max-w-4xl px-4 py-8"><Skeleton className="h-64" /></div>}>
       <NewItemContent />
     </Suspense>
   );
@@ -569,7 +570,7 @@ export default function NewItemPage() {
 async function NewItemContent() {
   await requireCrudSession();
   return (
-    <div className="container py-4" style={{ maxWidth: "56rem" }}>
+    <div className="mx-auto max-w-4xl px-4 py-8">
       <CrudForm mode="create" />
     </div>
   );
@@ -580,7 +581,7 @@ async function NewItemContent() {
 
 export default function NewItemPage() {
   return (
-    <div className="container py-4" style={{ maxWidth: "56rem" }}>
+    <div className="mx-auto max-w-4xl px-4 py-8">
       <CrudForm mode="create" />
     </div>
   );
@@ -588,20 +589,21 @@ export default function NewItemPage() {
 `;
 }
 
-function buildEditPageFile({ modelImportStmt, primaryKey, isIntPk, needsAuth }) {
+function buildEditPageFile({ modelImportStmt, uiImport, primaryKey, isIntPk, needsAuth }) {
   const idLookup = isIntPk
     ? `const lookupId = /^\\d+$/.test(String(rawId)) ? Number(rawId) : rawId;`
     : `const lookupId = rawId;`;
   return `import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
+import { Skeleton } from ${JSON.stringify(uiImport)};
 ${modelImportStmt}
 import CrudForm from "../../form";${needsAuth ? `\nimport { requireCrudSession } from "../../require-session";` : ""}
 
 // Rendered per request (connection()) inside <Suspense>: works with and without \`cacheComponents\`.
 export default function EditItemPage({ params }) {
   return (
-    <Suspense fallback={<div className="container py-4" style={{ maxWidth: "56rem" }}><div className="seip-skeleton" style={{ height: "16rem" }} /></div>}>
+    <Suspense fallback={<div className="mx-auto max-w-4xl px-4 py-8"><Skeleton className="h-64" /></div>}>
       <EditItemContent params={params} />
     </Suspense>
   );
@@ -620,7 +622,7 @@ async function EditItemContent({ params }) {
   const plainItem = JSON.parse(JSON.stringify(item));
 
   return (
-    <div className="container py-4" style={{ maxWidth: "56rem" }}>
+    <div className="mx-auto max-w-4xl px-4 py-8">
       <CrudForm mode="edit" initialValues={plainItem} />
     </div>
   );
@@ -764,7 +766,15 @@ export async function makeCrud(modelTarget, options = {}) {
     backedUp
   );
 
-  writeIfChangedOrAllowed(newPagePath, buildNewPageFile({ needsAuth }), force, cwd, copied, skipped, backedUp);
+  writeIfChangedOrAllowed(
+    newPagePath,
+    buildNewPageFile({ uiImport: resolveImportSpecifier(newPagePath, uiDir, aliasRoot), needsAuth }),
+    force,
+    cwd,
+    copied,
+    skipped,
+    backedUp
+  );
 
   if (needsAuth) {
     writeIfChangedOrAllowed(
@@ -782,6 +792,7 @@ export async function makeCrud(modelTarget, options = {}) {
     editPagePath,
     buildEditPageFile({
       modelImportStmt: buildModelImport(editPagePath),
+      uiImport: resolveImportSpecifier(editPagePath, uiDir, aliasRoot),
       primaryKey,
       isIntPk,
       needsAuth,
@@ -794,7 +805,7 @@ export async function makeCrud(modelTarget, options = {}) {
   );
 
   const ui = makeUi(
-    ["datatable", "card", "badge", "button", "input", "select", "checkbox", "alert"],
+    ["datatable", "card", "badge", "button", "input", "select", "checkbox", "alert", "skeleton"],
     { cwd, dir: uiDir, silent: true }
   );
 
@@ -813,7 +824,7 @@ export async function makeCrud(modelTarget, options = {}) {
   if (skipped.length > 0) log(colors.yellow(`  Ya existían (sin cambios, usa --force): ${skipped.length} archivos`));
   if (backedUp.length > 0) log(colors.gray(`  Respaldos (.bak): ${backedUp.join(", ")}`));
   if (ui.copied.length > 0) log(colors.gray(`  Componentes UI copiados: ${ui.copied.join(", ")}`));
-  if (ui.globalCssStatus === "reset") log(colors.gray(`  ${ui.globalCss}: CSS de ejemplo de create-next-app reemplazado por Bootstrap Material (respaldo .bak)`));
+  if (ui.globalCssStatus === "reset") log(colors.gray(`  ${ui.globalCss}: CSS de ejemplo de create-next-app reemplazado por Tailwind v4 (@seip/nextjs UI, respaldo .bak)`));
   if (migration?.created) log(colors.gray(`  Migración creada: ${migration.file}`));
   if (needsAuth) log(colors.gray("  --auth: cada página exige sesión (require-session.js) y las Server Actions usan auth: true"));
   log("");

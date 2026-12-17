@@ -23,15 +23,18 @@ function writeFile(file, content) {
   fs.writeFileSync(file, content);
 }
 
-test("ui: Input defaults to material=true with icon & password toggle support; DataTable uses flat-primary", () => {
+test("ui: Input has passwordToggle=true with inline SVG icons; DataTable uses flat-primary; seip-host syncs .dark/.light", () => {
   const inputSrc = read("ui/input.jsx");
-  assert.match(inputSrc, /material = true/);
   assert.match(inputSrc, /passwordToggle = true/);
-  assert.match(inputSrc, /seip-mdl-nolabel/);
-  assert.match(inputSrc, /seip-mdl-has-left/);
+  assert.match(inputSrc, /Mostrar contraseña/);
 
   const tableSrc = read("ui/datatable.jsx");
   assert.match(tableSrc, /a\.danger \? "danger-ghost" : "flat-primary"/);
+
+  const hostSrc = read("templates/desktop/main/seip-host.js");
+  assert.match(hostSrc, /classList\.remove\("dark","light"\)/);
+  assert.match(hostSrc, /seip-theme-change/);
+  assert.doesNotMatch(hostSrc, /data-bs-theme/);
 });
 
 test("crud: no nested <Button> in <Link>, confirm dialog on delete, and LocalDate helper", async () => {

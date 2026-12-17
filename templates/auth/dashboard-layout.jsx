@@ -16,7 +16,7 @@ export const metadata = {
 // `cacheComponents` (Next.js 16+), no `export const dynamic` needed.
 export default function DashboardLayout({ children }) {
   return (
-    <Suspense fallback={<div className="min-vh-100" />}>
+    <Suspense fallback={<div className="min-h-dvh bg-surface" />}>
       <DashboardLayoutContent>{children}</DashboardLayoutContent>
     </Suspense>
   );

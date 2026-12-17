@@ -159,7 +159,7 @@ export function LogsViewer({ initialLogs }) {
   const safeLogDir = logs.logDir ? logs.logDir.split(/[/\\]/).filter(Boolean).pop() || "logs" : "logs";
 
   return (
-    <div className="d-flex flex-column gap-4">
+    <div className="space-y-4">
       {feedback && <Alert tone={feedback.tone} title={feedback.message} />}
 
       <Card>
@@ -167,51 +167,47 @@ export function LogsViewer({ initialLogs }) {
           title="Filtros y archivos de log"
           description={`Carpeta ${safeLogDir}/ · ${logs.total || 0} entradas`}
         />
-        <CardBody className="d-flex flex-column gap-3">
-          <div className="row g-2 align-items-end">
-            <div className="col-12 col-md-4">
-              <Select
-                size="sm"
-                aria-label="Filtrar por fecha"
-                value={date}
-                options={dateOptions}
-                onChange={(e) => {
-                  const v = e.target.value;
-                  setDate(v);
-                  fetchLogs({ date: v });
-                }}
-              />
-            </div>
-            <div className="col-12 col-md-4">
-              <Select
-                size="sm"
-                aria-label="Filtrar por tipo"
-                value={type}
-                options={typeOptions}
-                onChange={(e) => {
-                  const v = e.target.value;
-                  setType(v);
-                  fetchLogs({ type: v });
-                }}
-              />
-            </div>
-            <div className="col-12 col-md-4">
-              <Select
-                size="sm"
-                aria-label="Filtrar por nivel"
-                value={level}
-                options={levelOptions}
-                onChange={(e) => {
-                  const v = e.target.value;
-                  setLevel(v);
-                  fetchLogs({ level: v });
-                }}
-              />
-            </div>
-            <div className="col-12 col-md">
+        <CardBody className="space-y-3">
+          <div className="grid gap-2 sm:grid-cols-3">
+            <Select
+              size="sm"
+              aria-label="Filtrar por fecha"
+              value={date}
+              options={dateOptions}
+              onChange={(e) => {
+                const v = e.target.value;
+                setDate(v);
+                fetchLogs({ date: v });
+              }}
+            />
+            <Select
+              size="sm"
+              aria-label="Filtrar por tipo"
+              value={type}
+              options={typeOptions}
+              onChange={(e) => {
+                const v = e.target.value;
+                setType(v);
+                fetchLogs({ type: v });
+              }}
+            />
+            <Select
+              size="sm"
+              aria-label="Filtrar por nivel"
+              value={level}
+              options={levelOptions}
+              onChange={(e) => {
+                const v = e.target.value;
+                setLevel(v);
+                fetchLogs({ level: v });
+              }}
+            />
+          </div>
+
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <div className="flex-1">
               <Input
                 size="sm"
-                className="mb-0"
                 aria-label="Buscar en logs"
                 placeholder="Buscar mensaje o stack..."
                 value={search}
@@ -221,13 +217,13 @@ export function LogsViewer({ initialLogs }) {
                 }}
               />
             </div>
-            <div className="col-12 col-md-auto d-flex flex-wrap align-items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Button variant="tonal" size="sm" loading={loading} onClick={() => fetchLogs()}>
                 Filtrar
               </Button>
               {hasFilters && (
                 <Button
-                  variant="flat"
+                  variant="ghost"
                   size="sm"
                   onClick={() => {
                     setDate("");
@@ -247,7 +243,7 @@ export function LogsViewer({ initialLogs }) {
           </div>
 
           {logs.files && logs.files.length > 0 && (
-            <div className="d-flex flex-wrap gap-2 pt-1">
+            <div className="flex flex-wrap gap-2 pt-1">
               {logs.files.slice(0, 12).map((f) => (
                 <button
                   key={`${f.date}-${f.filename}`}
@@ -257,11 +253,10 @@ export function LogsViewer({ initialLogs }) {
                     setType(f.type);
                     fetchLogs({ date: f.date, type: f.type });
                   }}
-                  className="mdl-chip border-0"
-                  style={{ cursor: "pointer" }}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-border bg-surface-2 px-2.5 py-1 text-xs text-fg transition-colors hover:border-primary/40 hover:bg-primary/10"
                 >
-                  <span className="font-monospace">{f.date}/{f.filename}</span>
-                  <span className="opacity-75">({formatBytes(f.size)})</span>
+                  <span className="font-mono">{f.date}/{f.filename}</span>
+                  <span className="text-muted">({formatBytes(f.size)})</span>
                 </button>
               ))}
             </div>
@@ -270,32 +265,32 @@ export function LogsViewer({ initialLogs }) {
       </Card>
 
       <Card>
-        <div className="list-group list-group-flush">
+        <div className="divide-y divide-border">
           {!logs.entries || logs.entries.length === 0 ? (
-            <div className="p-5 text-center small text-body-secondary">
+            <div className="p-10 text-center text-sm text-muted">
               No hay registros de log para los filtros seleccionados.
             </div>
           ) : (
             logs.entries.map((entry, idx) => (
-              <div key={`${entry.ts}-${idx}`} className="list-group-item d-flex flex-column gap-2 py-3">
-                <div className="d-flex flex-wrap align-items-center gap-2">
+              <div key={`${entry.ts}-${idx}`} className="space-y-2 p-4">
+                <div className="flex flex-wrap items-center gap-2">
                   <Badge tone={levelTone(entry.level)} dot>
                     {String(entry.level || "info").toUpperCase()}
                   </Badge>
                   <Badge tone="neutral">{entry.type || "app"}.log</Badge>
-                  <span className="small font-monospace text-body-secondary">
+                  <span className="font-mono text-xs text-muted">
                     {entry.ts ? <LocalDate value={entry.ts} /> : entry.date}
                   </span>
                 </div>
 
-                <p className="mb-0 small fw-medium text-break">{entry.message}</p>
+                <p className="break-words text-sm font-medium text-fg">{entry.message}</p>
 
                 {entry.meta && (
-                  <details className="rounded border bg-body-tertiary px-3 py-2 small">
-                    <summary className="fw-medium text-body-secondary" style={{ cursor: "pointer" }}>
+                  <details className="rounded-ui border border-border bg-surface-2/60 px-3 py-2 text-xs">
+                    <summary className="cursor-pointer font-medium text-muted hover:text-fg">
                       Ver detalles y stack trace
                     </summary>
-                    <pre className="mt-2 mb-0 overflow-auto font-monospace" style={{ fontSize: "0.75rem" }}>
+                    <pre className="mt-2 overflow-auto font-mono text-xs text-fg">
                       {JSON.stringify(entry.meta, null, 2)}
                     </pre>
                   </details>

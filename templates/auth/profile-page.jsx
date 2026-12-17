@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { cookies } from "next/headers";
 import { Auth } from "@seip/nextjs/auth";
+import { Skeleton } from "{{UI_IMPORT}}";
 import User from "{{MODELS_IMPORT}}/user";
 import ProfileClient from "./profile-client";
 
@@ -11,7 +12,14 @@ const AUTH_SCOPE = "user";
 // `cacheComponents` (Next.js 16+), no `export const dynamic` needed.
 export default function ProfilePage() {
   return (
-    <Suspense fallback={<div className="d-flex flex-column gap-3 py-2"><div className="seip-skeleton" style={{ height: "10rem" }} /><div className="seip-skeleton" style={{ height: "12rem" }} /></div>}>
+    <Suspense
+      fallback={
+        <div className="mx-auto max-w-3xl space-y-4 py-2">
+          <Skeleton className="h-40" />
+          <Skeleton className="h-48" />
+        </div>
+      }
+    >
       <ProfileContent />
     </Suspense>
   );
